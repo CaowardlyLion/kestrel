@@ -3,6 +3,7 @@ import { useAppStore } from './stores/appStore';
 import { AuthGate } from './components/AuthGate';
 import { Layout } from './components/Layout';
 import { CommandPalette } from './components/CommandPalette';
+import { WalkthroughModal } from './components/WalkthroughModal';
 import { ChatPage } from './pages/ChatPage';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { BoardPage } from './pages/BoardPage';
@@ -48,6 +49,7 @@ export const App: React.FC = () => {
     <AuthGate>
       <Layout>{renderView()}</Layout>
       <CommandPalette />
+      <WalkthroughModal />
     </AuthGate>
   );
 };

@@ -52,12 +52,14 @@ interface AppState {
   pendingApprovalsCount: number;
   pendingProposalsCount: number;
   commandPaletteOpen: boolean;
+  walkthroughOpen: boolean;
   pendingSessionId: string | null;
 
   setActiveView: (view: ViewId) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setWalkthroughOpen: (open: boolean) => void;
   setPendingSessionId: (id: string | null) => void;
 
   initAuth: () => Promise<void>;
@@ -87,6 +89,7 @@ export const useAppStore = create<AppState>((set, get) => {
     pendingApprovalsCount: 0,
     pendingProposalsCount: 0,
     commandPaletteOpen: false,
+    walkthroughOpen: false,
     pendingSessionId: null,
 
     setActiveView: (view) => set({ activeView: view }),
@@ -107,6 +110,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+    setWalkthroughOpen: (open) => set({ walkthroughOpen: open }),
     setPendingSessionId: (id) => set({ pendingSessionId: id }),
 
     initAuth: async () => {

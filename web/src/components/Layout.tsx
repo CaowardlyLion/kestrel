@@ -14,6 +14,7 @@ import {
   Sun,
   Moon,
   LogOut,
+  HelpCircle,
 } from 'lucide-react';
 import { useAppStore, type ViewId } from '../stores/appStore';
 
@@ -45,6 +46,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({
   const noAuth = useAppStore((s) => s.noAuth);
   const logout = useAppStore((s) => s.logout);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const walkthroughOpen = useAppStore((s) => s.walkthroughOpen);
+  const setWalkthroughOpen = useAppStore((s) => s.setWalkthroughOpen);
   const pendingApprovalsCount = useAppStore((s) => s.pendingApprovalsCount);
   const pendingProposalsCount = useAppStore((s) => s.pendingProposalsCount);
 
@@ -119,22 +122,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({
 
         {/* Bottom Actions */}
         <div className="p-2.5 border-t border-black/[0.05] dark:border-white/[0.06] space-y-0.5">
-          <button
-            onClick={toggleTheme}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="w-4 h-4" />
-                Light Mode
-              </>
-            ) : (
-              <>
-                <Moon className="w-4 h-4" />
-                Dark Mode
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={toggleTheme}
+              className="flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-4 h-4" />
+                  Light Mode
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4" />
+                  Dark Mode
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={() => setWalkthroughOpen(!walkthroughOpen)}
+              title="Feature Walkthrough"
+              aria-label="Feature Walkthrough"
+              className={`shrink-0 p-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                walkthroughOpen
+                  ? 'bg-black/[0.06] text-zinc-950 dark:bg-white/10 dark:text-white'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100'
+              }`}
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
 
           {!noAuth && (
             <button

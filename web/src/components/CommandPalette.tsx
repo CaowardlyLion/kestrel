@@ -12,6 +12,7 @@ import {
   Settings,
   CornerDownLeft,
   Sparkles,
+  HelpCircle,
 } from 'lucide-react';
 import { useAppStore, type ViewId } from '../stores/appStore';
 import { api } from '../api/client';
@@ -42,6 +43,7 @@ export const CommandPalette: React.FC = () => {
   const open = useAppStore((s) => s.commandPaletteOpen);
   const setOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const setWalkthroughOpen = useAppStore((s) => s.setWalkthroughOpen);
   const setPendingSessionId = useAppStore((s) => s.setPendingSessionId);
   const agents = useAppStore((s) => s.agents);
   const projects = useAppStore((s) => s.projects);
@@ -149,10 +151,25 @@ export const CommandPalette: React.FC = () => {
     setOpen(false);
   };
 
+  const showWalkthroughAction =
+    !qLower ||
+    'feature walkthrough'.includes(qLower) ||
+    'tour'.includes(qLower) ||
+    'help'.includes(qLower) ||
+    'guide'.includes(qLower);
+
+  const openWalkthrough = () => {
+    setOpen(false);
+    setWalkthroughOpen(true);
+  };
+
   const flatItems = useMemo(() => {
     const items: Array<{ key: string; onSelect: () => void }> = [];
     for (const nav of filteredNav) {
       items.push({ key: `nav:${nav.id}`, onSelect: () => jumpTo(nav.id) });
+    }
+    if (showWalkthroughAction) {
+      items.push({ key: 'action:walkthrough', onSelect: openWalkthrough });
     }
     for (const ag of filteredAgents) {
       items.push({ key: `agent:${ag.id}`, onSelect: () => jumpTo('agents') });
@@ -180,7 +197,7 @@ export const CommandPalette: React.FC = () => {
       }
     }
     return items;
-  }, [filteredNav, filteredAgents, filteredProjects, messageHits, memories, query]);
+  }, [filteredNav, showWalkthroughAction, filteredAgents, filteredProjects, messageHits, memories, query]);
 
   const keyToIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -303,6 +320,52 @@ export const CommandPalette: React.FC = () => {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {showWalkthroughAction && (
+            <div>
+              <div className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                Actions
+              </div>
+              <div className="space-y-0.5">
+                {(() => {
+                  const key = 'action:walkthrough';
+                  const idx = keyToIndex.get(key) ?? -1;
+                  const isActive = idx === activeIndex;
+                  return (
+                    <button
+                      ref={(el) => {
+                        itemRefs.current[key] = el;
+                      }}
+                      onMouseEnter={() => idx >= 0 && setActiveIndex(idx)}
+                      onClick={openWalkthrough}
+                      className={`${rowClass(isActive)} flex items-center justify-between group`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <HelpCircle
+                          className={`w-4 h-4 transition-colors ${
+                            isActive
+                              ? 'text-zinc-900 dark:text-white'
+                              : 'text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white'
+                          }`}
+                        />
+                        <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white">
+                          Feature Walkthrough
+                        </span>
+                        <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                          Interactive 9-step workspace tour
+                        </span>
+                      </div>
+                      <CornerDownLeft
+                        className={`w-3.5 h-3.5 text-zinc-400 transition-opacity ${
+                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      />
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           )}
