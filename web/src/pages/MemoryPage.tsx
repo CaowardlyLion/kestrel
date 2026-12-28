@@ -9,16 +9,21 @@ import {
   ArrowRightLeft,
   X,
   Edit3,
+  Moon,
+  FileUp,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   AgentHandoff,
   DrawerKind,
+  ImportReport,
   Memory,
   MemoryLayer,
   MemoryVersion,
+  NightReport,
   PinnedFact,
 } from '../api/types';
+import { useAppStore } from '../stores/appStore';
 
 const DRAWERS: { id: DrawerKind | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -46,6 +51,11 @@ export const MemoryPage: React.FC = () => {
   const [whereModal, setWhereModal] = useState<Record<string, unknown> | null>(
     null,
   );
+  const [nightReport, setNightReport] = useState<NightReport | null>(null);
+  const [runningNight, setRunningNight] = useState(false);
+  const [nightError, setNightError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const refreshCounts = useAppStore((s) => s.refreshCounts);
 
   useEffect(() => {
     loadMemories();
@@ -53,6 +63,12 @@ export const MemoryPage: React.FC = () => {
 
   useEffect(() => {
     loadSidePanels();
+    api
+      .getNightStatus()
+      .then((res) => {
+        if (res?.last_report) setNightReport(res.last_report);
+      })
+      .catch(() => {});
   }, []);
 
   const loadMemories = async () => {
@@ -151,6 +167,22 @@ export const MemoryPage: React.FC = () => {
     }
   };
 
+  const handleRunNightSummary = async () => {
+    if (runningNight) return;
+    setRunningNight(true);
+    setNightError(null);
+    try {
+      const report = await api.runNightSummary();
+      setNightReport(report);
+    } catch (err) {
+      setNightError(
+        err instanceof Error ? err.message : 'Night summary failed',
+      );
+    } finally {
+      setRunningNight(false);
+    }
+  };
+
   return (
     <div className="h-full flex overflow-hidden">
       {/* Main Memory Explorer */}
@@ -172,17 +204,56 @@ export const MemoryPage: React.FC = () => {
             ))}
           </div>
 
-          <button
-            onClick={() => {
-              setEditingMemory(null);
-              setCreateOpen(true);
-            }}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Memory
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleRunNightSummary}
+              disabled={runningNight}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium px-3 py-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Moon className="w-3.5 h-3.5 text-indigo-500" />
+              {runningNight ? 'Running…' : 'Run Night Summary'}
+            </button>
+            <button
+              onClick={() => setImportOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium px-3 py-1.5 cursor-pointer"
+            >
+              <FileUp className="w-3.5 h-3.5 text-emerald-500" />
+              Import Notes
+            </button>
+            <button
+              onClick={() => {
+                setEditingMemory(null);
+                setCreateOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Memory
+            </button>
+          </div>
         </header>
+
+        {(nightReport || nightError) && (
+          <div className="px-6 py-2 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-between text-xs">
+            {nightError ? (
+              <span className="text-red-500">{nightError}</span>
+            ) : nightReport ? (
+              <div className="flex items-center gap-4 text-zinc-600 dark:text-zinc-300">
+                <span className="font-medium text-indigo-500">
+                  Last Night Summary
+                </span>
+                <span>Projects indexed: {nightReport.projects_indexed}</span>
+                <span>Summaries written: {nightReport.summaries_written}</span>
+                <span>Duplicates: {nightReport.duplicate_memories}</span>
+                {nightReport.finished_at && (
+                  <span className="text-zinc-400">
+                    {new Date(nightReport.finished_at).toLocaleString()}
+                  </span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* Hybrid Search Bar */}
         <form
@@ -431,6 +502,144 @@ export const MemoryPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Import Notes Modal */}
+      {importOpen && (
+        <ImportNotesModal
+          onClose={() => setImportOpen(false)}
+          onImported={() => {
+            refreshCounts();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const ImportNotesModal: React.FC<{
+  onClose: () => void;
+  onImported: () => void;
+}> = ({ onClose, onImported }) => {
+  const [drawerKind, setDrawerKind] = useState<DrawerKind>('owner');
+  const [drawerKey, setDrawerKey] = useState('');
+  const [source, setSource] = useState('notes-import');
+  const [text, setText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await api.importNotes({
+        drawer_kind: drawerKind,
+        drawer_key: drawerKey.trim() || 'default',
+        source: source.trim() || 'notes-import',
+        text,
+      });
+      setReport(res);
+      onImported();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={onClose}
+    >
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+        className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Import Notes to Approvals</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-zinc-400 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <p className="text-xs text-zinc-500">
+          Paste Markdown or chat notes. Paragraphs are split, secrets are redacted, and pending proposals are created in Approvals for review.
+        </p>
+
+        <div className="grid grid-cols-3 gap-3">
+          <select
+            value={drawerKind}
+            onChange={(e) => setDrawerKind(e.target.value as DrawerKind)}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+          >
+            <option value="owner">owner</option>
+            <option value="project">project</option>
+            <option value="experience">experience</option>
+            <option value="task">task</option>
+            <option value="people">people</option>
+          </select>
+          <input
+            placeholder="drawer_key (e.g. default)"
+            value={drawerKey}
+            onChange={(e) => setDrawerKey(e.target.value)}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+          />
+          <input
+            placeholder="source label"
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+          />
+        </div>
+
+        <textarea
+          required
+          rows={7}
+          placeholder="# Notes&#10;&#10;Paste Markdown or chat excerpts…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs font-mono"
+        />
+
+        {error && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+            {error}
+          </div>
+        )}
+
+        {report && (
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+            Created {report.proposals_created} review{' '}
+            {report.proposals_created === 1 ? 'proposal' : 'proposals'} in
+            Approvals ({report.secrets_redacted} secrets redacted).
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+          >
+            Close
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+          >
+            {submitting ? 'Importing…' : 'Create Proposals'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 };

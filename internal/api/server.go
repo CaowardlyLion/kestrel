@@ -35,6 +35,8 @@ type Server struct {
 	workers   *agent.WorkerPool
 	sched     *scheduler.Scheduler
 	mcpBridge *mcp.Bridge
+	night     *scheduler.NightRunner
+	meetings  *agent.MeetingService
 
 	handler http.Handler
 }
@@ -65,6 +67,8 @@ func NewServer(
 		workers:   workers,
 		sched:     sched,
 		mcpBridge: mcpBridge,
+		night:     scheduler.NewNightRunner(store, newProjectDocIndexerAdapter(mem)),
+		meetings:  agent.NewMeetingService(store, router, mem),
 	}
 
 	apiMux := http.NewServeMux()
@@ -83,6 +87,16 @@ func NewServer(
 
 	s.handler = rootMux
 	return s
+}
+
+// SetNightRunner sets the NightRunner instance used by night maintenance endpoints.
+func (s *Server) SetNightRunner(n *scheduler.NightRunner) {
+	s.night = n
+}
+
+// SetMeetingService sets the MeetingService instance used by meeting endpoints.
+func (s *Server) SetMeetingService(m *agent.MeetingService) {
+	s.meetings = m
 }
 
 // Handler returns the root http.Handler for the server.
@@ -125,6 +139,11 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/projects/{id}", s.handleUpdateProject)
 	mux.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
 	mux.HandleFunc("POST /api/projects/{id}/sync-files", s.handleSyncProjectFiles)
+	mux.HandleFunc("POST /api/projects/{id}/index-docs", s.handleIndexProjectDocs)
+	mux.HandleFunc("GET /api/projects/{id}/docs", s.handleListProjectDocs)
+	mux.HandleFunc("POST /api/projects/{id}/docs/search", s.handleSearchProjectDocs)
+	mux.HandleFunc("GET /api/projects/{id}/summaries", s.handleListProjectSummaries)
+	mux.HandleFunc("POST /api/projects/{id}/mcp/install", s.handleInstallProjectMCP)
 	mux.HandleFunc("GET /api/projects/{id}/capabilities", s.handleListProjectCapabilities)
 	mux.HandleFunc("POST /api/projects/{id}/capabilities", s.handleCreateProjectCapability)
 	mux.HandleFunc("DELETE /api/capabilities/{id}", s.handleRevokeCapability)
@@ -171,6 +190,17 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/handoffs", s.handleCreateHandoff)
 	mux.HandleFunc("GET /api/memory/places", s.handleListMemoryPlaces)
 	mux.HandleFunc("PUT /api/memory/places", s.handleUpdateMemoryPlace)
+	mux.HandleFunc("POST /api/memories/import", s.handleImportMemories)
+
+	// Night Work & Meetings
+	mux.HandleFunc("POST /api/night/run", s.handleNightRun)
+	mux.HandleFunc("GET /api/night/status", s.handleNightStatus)
+	mux.HandleFunc("GET /api/meetings", s.handleListMeetings)
+	mux.HandleFunc("POST /api/meetings", s.handleCreateMeeting)
+	mux.HandleFunc("GET /api/meetings/{id}", s.handleGetMeeting)
+	mux.HandleFunc("DELETE /api/meetings/{id}", s.handleDeleteMeeting)
+	mux.HandleFunc("POST /api/meetings/{id}/round", s.handleRunMeetingRound)
+	mux.HandleFunc("POST /api/meetings/{id}/decisions/{decisionId}/promote", s.handlePromoteMeetingDecision)
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

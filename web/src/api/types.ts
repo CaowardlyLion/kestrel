@@ -297,3 +297,90 @@ export interface AgentHandoff {
   questions_json?: string;
   created_at: string;
 }
+
+export interface DocIndexReport {
+  ProjectID: string;
+  FilesScanned: number;
+  FilesIndexed: number;
+  FilesSkipped: number;
+  ChunksStored: number;
+  FilesRemoved: number;
+}
+
+export interface ProjectDocItem {
+  rel_path: string;
+  file_hash: string;
+  chunk_count: number;
+  updated_at: string;
+}
+
+export interface DocChunkHit {
+  ID: string;
+  ProjectID: string;
+  RelPath: string;
+  Heading: string;
+  Content: string;
+  ChunkIndex: number;
+  Score: number;
+}
+
+export interface NightReport {
+  started_at: string;
+  finished_at: string;
+  projects_indexed: number;
+  chunks_indexed: number;
+  summaries_written: number;
+  duplicate_memories: number;
+  errors?: string[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  project_id: string;
+  summary_date?: string;
+  summary_text?: string;
+  content?: string;
+  created_at: string;
+  [key: string]: unknown;
+}
+
+export type McpClientName = 'claude-code' | 'cursor' | 'antigravity';
+
+export interface McpInstallResponse {
+  config_path: string;
+  token?: string;
+}
+
+export interface ImportReport {
+  proposals_created: number;
+  secrets_redacted: number;
+}
+
+export interface MeetingMessage {
+  id: string;
+  speaker_type: 'user' | 'agent' | string;
+  agent_id?: string;
+  agent_name: string;
+  content: string;
+  created_at: string;
+}
+
+export interface MeetingDecision {
+  id: string;
+  text: string;
+  task_id?: string;
+  status: string;
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  topic: string;
+  project_id?: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  participant_ids: string[];
+  messages: MeetingMessage[];
+  decisions: MeetingDecision[];
+}

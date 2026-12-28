@@ -4,6 +4,7 @@ import type { Agent, Project } from '../api/types';
 
 export type ViewId =
   | 'chat'
+  | 'meetings'
   | 'board'
   | 'approvals'
   | 'agents'

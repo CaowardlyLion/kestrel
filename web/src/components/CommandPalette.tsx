@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Search,
   MessageSquare,
+  Users,
   Kanban,
   ShieldAlert,
   Bot,
@@ -24,6 +25,7 @@ interface NavTarget {
 
 const NAV_TARGETS: NavTarget[] = [
   { id: 'chat', label: 'Chat Workbench', hint: 'Streaming agent chat', icon: MessageSquare },
+  { id: 'meetings', label: 'Meetings', hint: 'Multi-agent discussion rooms', icon: Users },
   { id: 'board', label: 'Task Board', hint: 'Kanban & autonomous runs', icon: Kanban },
   { id: 'approvals', label: 'Approvals Inbox', hint: 'Tool & memory approvals', icon: ShieldAlert },
   { id: 'agents', label: 'Agents & Tools', hint: 'Models, skills, grants', icon: Bot },

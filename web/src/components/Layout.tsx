@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Feather,
   MessageSquare,
+  Users,
   Kanban,
   ShieldAlert,
   Bot,
@@ -23,6 +24,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'meetings', label: 'Meetings', icon: Users },
   { id: 'board', label: 'Board', icon: Kanban },
   { id: 'approvals', label: 'Approvals', icon: ShieldAlert },
   { id: 'agents', label: 'Agents', icon: Bot },

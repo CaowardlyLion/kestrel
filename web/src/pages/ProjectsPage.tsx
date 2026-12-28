@@ -8,9 +8,17 @@ import {
   Check,
   Trash2,
   X,
+  FileText,
+  Plug,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { Project, SessionCapability } from '../api/types';
+import type {
+  DocIndexReport,
+  McpClientName,
+  Project,
+  ProjectDocItem,
+  SessionCapability,
+} from '../api/types';
 import { useAppStore } from '../stores/appStore';
 
 export const ProjectsPage: React.FC = () => {
@@ -28,6 +36,20 @@ export const ProjectsPage: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
+  // Docs indexing state
+  const [docs, setDocs] = useState<ProjectDocItem[]>([]);
+  const [indexingDocs, setIndexingDocs] = useState(false);
+  const [docReport, setDocReport] = useState<DocIndexReport | null>(null);
+  const [docError, setDocError] = useState<string | null>(null);
+
+  // MCP auto-install state
+  const [installingClient, setInstallingClient] = useState<McpClientName | null>(null);
+  const [installResult, setInstallResult] = useState<{
+    client: McpClientName;
+    configPath: string;
+  } | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!selectedId && projects.length > 0) {
       setSelectedId(projects[0].id);
@@ -37,8 +59,13 @@ export const ProjectsPage: React.FC = () => {
   useEffect(() => {
     if (selectedId) {
       loadCapabilities(selectedId);
+      loadProjectDocs(selectedId);
       setMintedToken(null);
       setSyncMsg(null);
+      setDocReport(null);
+      setDocError(null);
+      setInstallResult(null);
+      setInstallError(null);
     }
   }, [selectedId]);
 
@@ -48,6 +75,15 @@ export const ProjectsPage: React.FC = () => {
       setCapabilities(Array.isArray(list) ? list : []);
     } catch {
       setCapabilities([]);
+    }
+  };
+
+  const loadProjectDocs = async (projectId: string) => {
+    try {
+      const res = await api.listProjectDocs(projectId);
+      setDocs(Array.isArray(res?.docs) ? res.docs : []);
+    } catch {
+      setDocs([]);
     }
   };
 
@@ -61,6 +97,44 @@ export const ProjectsPage: React.FC = () => {
       setSyncMsg(res?.message || 'Synced AGENTS.md & project context.');
     } catch (err) {
       setSyncMsg(err instanceof Error ? err.message : 'Sync failed');
+    }
+  };
+
+  const handleIndexDocs = async () => {
+    if (!selectedProject || indexingDocs) return;
+    setIndexingDocs(true);
+    setDocError(null);
+    try {
+      const report = await api.indexProjectDocs(selectedProject.id);
+      setDocReport(report);
+      await loadProjectDocs(selectedProject.id);
+    } catch (err) {
+      setDocError(err instanceof Error ? err.message : 'Failed to index docs');
+    } finally {
+      setIndexingDocs(false);
+    }
+  };
+
+  const handleInstallMcp = async (client: McpClientName) => {
+    if (!selectedProject || installingClient) return;
+    setInstallingClient(client);
+    setInstallError(null);
+    try {
+      const res = await api.installProjectMcp(selectedProject.id, {
+        client,
+        capability_token: mintedToken || undefined,
+      });
+      setInstallResult({ client, configPath: res.config_path });
+      if (res.token && !mintedToken) {
+        setMintedToken(res.token);
+        loadCapabilities(selectedProject.id);
+      }
+    } catch (err) {
+      setInstallError(
+        err instanceof Error ? err.message : `Failed to install ${client} MCP`,
+      );
+    } finally {
+      setInstallingClient(null);
     }
   };
 
@@ -208,13 +282,23 @@ export const ProjectsPage: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                onClick={handleSyncFiles}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Sync AGENTS.md
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={handleIndexDocs}
+                  disabled={indexingDocs}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  {indexingDocs ? 'Indexing…' : 'Index Docs'}
+                </button>
+                <button
+                  onClick={handleSyncFiles}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Sync AGENTS.md
+                </button>
+              </div>
             </div>
 
             {syncMsg && (
@@ -222,6 +306,60 @@ export const ProjectsPage: React.FC = () => {
                 {syncMsg}
               </div>
             )}
+
+            {/* Indexed Docs */}
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                  Indexed Docs
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-mono text-zinc-500">
+                    {docs.length} {docs.length === 1 ? 'file' : 'files'}
+                  </span>
+                </h2>
+                <button
+                  onClick={handleIndexDocs}
+                  disabled={indexingDocs}
+                  className="text-xs text-indigo-500 hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  {indexingDocs ? 'Indexing…' : 'Re-index'}
+                </button>
+              </div>
+
+              {docError && (
+                <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+                  {docError}
+                </div>
+              )}
+
+              {docReport && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+                  Scanned {docReport.FilesScanned} · Indexed {docReport.FilesIndexed} · Chunks {docReport.ChunksStored} · Skipped {docReport.FilesSkipped} · Removed {docReport.FilesRemoved}
+                </div>
+              )}
+
+              {docs.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No documentation files indexed yet. Click "Index Docs" to scan Markdown, text, JSON, YAML, and CSV files.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto space-y-1">
+                  {docs.map((d) => (
+                    <div
+                      key={d.rel_path}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs"
+                    >
+                      <span className="font-mono truncate text-zinc-700 dark:text-zinc-300">
+                        {d.rel_path}
+                      </span>
+                      <span className="text-[11px] text-zinc-400 shrink-0 ml-2">
+                        {d.chunk_count} {d.chunk_count === 1 ? 'chunk' : 'chunks'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Mint Capability Token */}
             <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
@@ -303,12 +441,52 @@ export const ProjectsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* MCP JSON Snippet */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold">
-                  MCP Config (Claude Code / Cursor / Antigravity)
+            {/* Auto-Install MCP & Config */}
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h2 className="text-xs font-semibold flex items-center gap-1.5">
+                  <Plug className="w-3.5 h-3.5 text-indigo-500" />
+                  Auto-Install MCP
                 </h2>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'claude-code', label: 'Claude Code' },
+                      { id: 'cursor', label: 'Cursor' },
+                      { id: 'antigravity', label: 'Antigravity' },
+                    ] as { id: McpClientName; label: string }[]
+                  ).map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => handleInstallMcp(c.id)}
+                      disabled={installingClient !== null}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      {installingClient === c.id ? 'Installing…' : c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {installError && (
+                <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+                  {installError}
+                </div>
+              )}
+
+              {installResult && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+                  Installed {installResult.client} MCP config at{' '}
+                  <code className="font-mono underline">
+                    {installResult.configPath}
+                  </code>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-zinc-500">
+                  Manual MCP JSON snippet
+                </span>
                 <button
                   onClick={() => copyText('mcp', mcpSnippet)}
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs cursor-pointer"

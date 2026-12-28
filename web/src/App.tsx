@@ -4,6 +4,7 @@ import { AuthGate } from './components/AuthGate';
 import { Layout } from './components/Layout';
 import { CommandPalette } from './components/CommandPalette';
 import { ChatPage } from './pages/ChatPage';
+import { MeetingsPage } from './pages/MeetingsPage';
 import { BoardPage } from './pages/BoardPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AgentsPage } from './pages/AgentsPage';
@@ -23,6 +24,8 @@ export const App: React.FC = () => {
     switch (activeView) {
       case 'chat':
         return <ChatPage />;
+      case 'meetings':
+        return <MeetingsPage />;
       case 'board':
         return <BoardPage />;
       case 'approvals':

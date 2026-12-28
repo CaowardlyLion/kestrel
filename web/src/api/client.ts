@@ -5,12 +5,22 @@ import type {
   AgentToolGrant,
   ChatMessage,
   ChatSession,
+  DocChunkHit,
+  DocIndexReport,
+  DrawerKind,
   HealthResponse,
+  ImportReport,
+  McpClientName,
+  McpInstallResponse,
+  Meeting,
   Memory,
   MemoryProposal,
   MemoryVersion,
+  NightReport,
   PinnedFact,
   Project,
+  ProjectDocItem,
+  ProjectSummary,
   ProviderModelsResponse,
   SSEEvent,
   SessionCapability,
@@ -285,6 +295,30 @@ export const api = {
     }),
   revokeCapability: (id: string) =>
     apiFetch<void>(`/api/capabilities/${id}`, { method: 'DELETE' }),
+  indexProjectDocs: (id: string) =>
+    apiFetch<DocIndexReport>(`/api/projects/${id}/index-docs`, {
+      method: 'POST',
+    }),
+  listProjectDocs: (id: string) =>
+    apiFetch<{ docs: ProjectDocItem[] }>(`/api/projects/${id}/docs`),
+  searchProjectDocs: (
+    id: string,
+    data: { query: string; limit?: number; local_only?: boolean },
+  ) =>
+    apiFetch<{ hits: DocChunkHit[] }>(`/api/projects/${id}/docs/search`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  listProjectSummaries: (id: string) =>
+    apiFetch<{ summaries: ProjectSummary[] }>(`/api/projects/${id}/summaries`),
+  installProjectMcp: (
+    id: string,
+    data: { client: McpClientName; capability_token?: string },
+  ) =>
+    apiFetch<McpInstallResponse>(`/api/projects/${id}/mcp/install`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
   // Chat
   listSessions: () => apiFetch<ChatSession[]>('/api/sessions'),
@@ -411,5 +445,51 @@ export const api = {
     apiFetch<AgentHandoff>('/api/handoffs', {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+  importNotes: (data: {
+    drawer_kind: DrawerKind;
+    drawer_key: string;
+    source: string;
+    text: string;
+  }) =>
+    apiFetch<ImportReport>('/api/memories/import', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  // Night Summary
+  runNightSummary: () =>
+    apiFetch<NightReport>('/api/night/run', { method: 'POST' }),
+  getNightStatus: () =>
+    apiFetch<{ last_report: NightReport | null }>('/api/night/status'),
+
+  // Meetings
+  listMeetings: () => apiFetch<Meeting[]>('/api/meetings'),
+  createMeeting: (data: {
+    title: string;
+    topic?: string;
+    project_id?: string;
+    participant_ids: string[];
+  }) =>
+    apiFetch<Meeting>('/api/meetings', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getMeeting: (id: string) => apiFetch<Meeting>(`/api/meetings/${id}`),
+  deleteMeeting: (id: string) =>
+    apiFetch<void>(`/api/meetings/${id}`, { method: 'DELETE' }),
+  runMeetingRound: (id: string, prompt: string) =>
+    apiFetch<Meeting>(`/api/meetings/${id}/round`, {
+      method: 'POST',
+      body: JSON.stringify({ prompt }),
+    }),
+  promoteMeetingDecision: (
+    id: string,
+    decisionId: string,
+    agentId?: string,
+  ) =>
+    apiFetch<Task>(`/api/meetings/${id}/decisions/${decisionId}/promote`, {
+      method: 'POST',
+      body: JSON.stringify({ agent_id: agentId || '' }),
     }),
 };
