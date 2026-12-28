@@ -10,6 +10,7 @@ import {
   X,
   FileText,
   Plug,
+  CalendarClock,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
@@ -17,6 +18,7 @@ import type {
   McpClientName,
   Project,
   ProjectDocItem,
+  ProjectSummary,
   SessionCapability,
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
@@ -42,6 +44,11 @@ export const ProjectsPage: React.FC = () => {
   const [docReport, setDocReport] = useState<DocIndexReport | null>(null);
   const [docError, setDocError] = useState<string | null>(null);
 
+  // Summaries state
+  const [summaries, setSummaries] = useState<ProjectSummary[]>([]);
+  const [summariesLoading, setSummariesLoading] = useState(false);
+  const [summariesError, setSummariesError] = useState<string | null>(null);
+
   // MCP auto-install state
   const [installingClient, setInstallingClient] = useState<McpClientName | null>(null);
   const [installResult, setInstallResult] = useState<{
@@ -60,6 +67,7 @@ export const ProjectsPage: React.FC = () => {
     if (selectedId) {
       loadCapabilities(selectedId);
       loadProjectDocs(selectedId);
+      loadProjectSummaries(selectedId);
       setMintedToken(null);
       setSyncMsg(null);
       setDocReport(null);
@@ -84,6 +92,22 @@ export const ProjectsPage: React.FC = () => {
       setDocs(Array.isArray(res?.docs) ? res.docs : []);
     } catch {
       setDocs([]);
+    }
+  };
+
+  const loadProjectSummaries = async (projectId: string) => {
+    setSummariesLoading(true);
+    setSummariesError(null);
+    try {
+      const res = await api.listProjectSummaries(projectId);
+      setSummaries(Array.isArray(res?.summaries) ? res.summaries : []);
+    } catch (err) {
+      setSummaries([]);
+      setSummariesError(
+        err instanceof Error ? err.message : 'Failed to load project summaries',
+      );
+    } finally {
+      setSummariesLoading(false);
     }
   };
 
@@ -357,6 +381,62 @@ export const ProjectsPage: React.FC = () => {
                       </span>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+
+            {/* Recent Summaries */}
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold flex items-center gap-1.5">
+                  <CalendarClock className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
+                  Recent Summaries
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-[10px] font-mono text-zinc-500">
+                    {summaries.length}
+                  </span>
+                </h2>
+                <button
+                  onClick={() => loadProjectSummaries(selectedProject.id)}
+                  disabled={summariesLoading}
+                  className="text-xs text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:underline cursor-pointer disabled:opacity-40 transition-all duration-150"
+                >
+                  {summariesLoading ? 'Loading…' : 'Refresh'}
+                </button>
+              </div>
+
+              {summariesError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+                  {summariesError}
+                </div>
+              )}
+
+              {summariesLoading && summaries.length === 0 ? (
+                <p className="text-xs text-zinc-500">Loading summaries…</p>
+              ) : summaries.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No daily night summaries recorded for this project yet.
+                </p>
+              ) : (
+                <div className="max-h-64 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06]">
+                  {summaries.map((s) => {
+                    const text = s.summary ?? s.summary_text ?? s.content ?? '';
+                    return (
+                      <div key={s.id} className="py-3 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-600 dark:text-zinc-300">
+                            {s.kind || 'daily'}
+                          </span>
+                          <span className="text-[11px] font-mono text-zinc-400">
+                            {s.summary_date ||
+                              new Date(s.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                          {text}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

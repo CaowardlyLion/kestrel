@@ -103,6 +103,21 @@ func HandleToolLoad(all []llm.ToolDef, loaded map[string]bool, rawArgs json.RawM
 		return "", fmt.Errorf("unknown tool(s): %s", strings.Join(notFound, ", "))
 	}
 
+	if len(notFound) > 0 {
+		resp := struct {
+			Tools   []llm.ToolDef `json:"tools"`
+			Warning string        `json:"warning"`
+		}{
+			Tools:   found,
+			Warning: fmt.Sprintf("unknown tool(s): %s", strings.Join(notFound, ", ")),
+		}
+		out, err := json.Marshal(resp)
+		if err != nil {
+			return "", fmt.Errorf("marshal tool definitions: %w", err)
+		}
+		return string(out), nil
+	}
+
 	out, err := json.Marshal(found)
 	if err != nil {
 		return "", fmt.Errorf("marshal tool definitions: %w", err)

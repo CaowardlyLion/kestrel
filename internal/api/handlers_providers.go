@@ -86,7 +86,7 @@ func (s *Server) registerCustomProvider(p CustomProvider, apiKey string) {
 		return
 	}
 	if strings.EqualFold(p.Kind, "ollama") {
-		s.router.Register(llm.NewOllamaProvider(p.BaseURL, ""))
+		s.router.Register(llm.NewNamedOllamaProvider(p.Name, p.BaseURL, ""))
 		return
 	}
 	s.router.Register(llm.NewNamedOpenAIProvider(p.Name, apiKey, llm.NormalizeOpenAIBaseURL(p.BaseURL), p.IsLocal))
@@ -227,6 +227,9 @@ func (s *Server) handleDeleteCustomProvider(w http.ResponseWriter, r *http.Reque
 	id := r.PathValue("id")
 	ctx := r.Context()
 
+	var name string
+	_ = s.store.DB().QueryRowContext(ctx, `SELECT name FROM custom_providers WHERE id = ?`, id).Scan(&name)
+
 	res, err := s.store.DB().ExecContext(ctx, `DELETE FROM custom_providers WHERE id = ?`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -242,6 +245,9 @@ func (s *Server) handleDeleteCustomProvider(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if s.router != nil && name != "" {
+		s.router.Unregister(name)
+	}
 	_, _ = s.store.DB().ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, customProviderKeySetting(id))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

@@ -21,17 +21,33 @@ import type {
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
 
-const DEFAULT_TOOLS = [
-  'read_file',
-  'write_file',
-  'list_dir',
-  'run_command',
-  'web_search',
-  'web_fetch',
-  'memory_search',
-  'memory_propose',
-  'task_create',
+const TOOL_GROUPS: { label: string; tools: string[] }[] = [
+  {
+    label: 'Files',
+    tools: ['file_read', 'file_write', 'file_list', 'file_search'],
+  },
+  {
+    label: 'Shell & Web',
+    tools: ['shell_exec', 'web_search', 'web_fetch'],
+  },
+  {
+    label: 'Memory',
+    tools: [
+      'memory_recall',
+      'memory_save',
+      'memory_supersede',
+      'memory_propose',
+      'memory_handoff',
+      'memory_where',
+    ],
+  },
+  {
+    label: 'Tasks & Skills',
+    tools: ['guide_read', 'task_create', 'task_update', 'delegate_to_agent'],
+  },
 ];
+
+const DEFAULT_TOOLS = TOOL_GROUPS.flatMap((g) => g.tools);
 
 const BUILTIN_PROVIDERS = ['omlx', 'ollama', 'anthropic', 'openai', 'gemini', 'cli:claude', 'cli:codex', 'cli:agy'];
 
@@ -814,44 +830,76 @@ export const AgentsPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
-                        {grants.map((g) => (
-                          <tr key={g.tool_name}>
-                            <td className="px-4 py-2.5 font-mono">
-                              {g.tool_name}
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex rounded-lg border border-black/[0.08] dark:border-white/[0.1] overflow-hidden">
-                                {(['allow', 'ask', 'deny'] as ToolMode[]).map(
-                                  (mode) => {
-                                    const active = g.mode === mode;
-                                    const activeColor =
-                                      mode === 'allow'
-                                        ? 'bg-emerald-600 text-white'
-                                        : mode === 'ask'
-                                          ? 'bg-amber-500 text-zinc-950'
-                                          : 'bg-rose-600 text-white';
-                                    return (
-                                      <button
-                                        key={mode}
-                                        type="button"
-                                        onClick={() =>
-                                          handleGrantChange(g.tool_name, mode)
-                                        }
-                                        className={`h-7 px-2.5 text-[11px] font-medium uppercase transition-all duration-150 cursor-pointer ${
-                                          active
-                                            ? activeColor
-                                            : 'text-zinc-500 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                                        }`}
-                                      >
-                                        {mode}
-                                      </button>
-                                    );
-                                  },
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                        {[
+                          ...TOOL_GROUPS.map((grp) => ({
+                            label: grp.label,
+                            items: grp.tools
+                              .map((name) =>
+                                grants.find((g) => g.tool_name === name),
+                              )
+                              .filter((g): g is AgentToolGrant => Boolean(g)),
+                          })),
+                          {
+                            label: 'Custom',
+                            items: grants.filter(
+                              (g) => !DEFAULT_TOOLS.includes(g.tool_name),
+                            ),
+                          },
+                        ]
+                          .filter((grp) => grp.items.length > 0)
+                          .map((grp) => (
+                            <React.Fragment key={grp.label}>
+                              <tr className="bg-black/[0.02] dark:bg-white/[0.02]">
+                                <td
+                                  colSpan={2}
+                                  className="px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
+                                >
+                                  {grp.label}
+                                </td>
+                              </tr>
+                              {grp.items.map((g) => (
+                                <tr key={g.tool_name}>
+                                  <td className="px-4 py-2.5 font-mono">
+                                    {g.tool_name}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right">
+                                    <div className="inline-flex rounded-lg border border-black/[0.08] dark:border-white/[0.1] overflow-hidden">
+                                      {(
+                                        ['allow', 'ask', 'deny'] as ToolMode[]
+                                      ).map((mode) => {
+                                        const active = g.mode === mode;
+                                        const activeColor =
+                                          mode === 'allow'
+                                            ? 'bg-emerald-600 text-white'
+                                            : mode === 'ask'
+                                              ? 'bg-amber-500 text-zinc-950'
+                                              : 'bg-rose-600 text-white';
+                                        return (
+                                          <button
+                                            key={mode}
+                                            type="button"
+                                            onClick={() =>
+                                              handleGrantChange(
+                                                g.tool_name,
+                                                mode,
+                                              )
+                                            }
+                                            className={`h-7 px-2.5 text-[11px] font-medium uppercase transition-all duration-150 cursor-pointer ${
+                                              active
+                                                ? activeColor
+                                                : 'text-zinc-500 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                                            }`}
+                                          >
+                                            {mode}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </React.Fragment>
+                          ))}
                       </tbody>
                     </table>
                   </div>

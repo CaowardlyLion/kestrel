@@ -23,6 +23,7 @@ export const MeetingsPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [prompt, setPrompt] = useState('');
   const [runningRound, setRunningRound] = useState(false);
@@ -51,8 +52,11 @@ export const MeetingsPage: React.FC = () => {
       if (!selectedId && arr.length > 0) {
         setSelectedId(arr[0].id);
       }
-    } catch {
+    } catch (err) {
       setMeetings([]);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load meetings',
+      );
     }
   };
 
@@ -60,12 +64,16 @@ export const MeetingsPage: React.FC = () => {
     try {
       const m = await api.getMeeting(id);
       setActiveMeeting(m);
-    } catch {
+    } catch (err) {
       setActiveMeeting(null);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load meeting details',
+      );
     }
   };
 
   const handleDelete = async (id: string) => {
+    setErrorMsg(null);
     try {
       await api.deleteMeeting(id);
       const next = meetings.filter((m) => m.id !== id);
@@ -73,8 +81,10 @@ export const MeetingsPage: React.FC = () => {
       if (selectedId === id) {
         setSelectedId(next[0]?.id ?? null);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to delete meeting',
+      );
     }
   };
 
@@ -157,9 +167,16 @@ export const MeetingsPage: React.FC = () => {
                     <Users className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{m.title}</span>
                   </div>
-                  <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                    {m.participant_ids?.length || 0} agents ·{' '}
-                    {m.decisions?.length || 0} decisions
+                  <div className="text-[10px] text-zinc-400 truncate mt-0.5 flex items-center gap-1.5">
+                    <span>
+                      {m.participant_ids?.length || 0} agents ·{' '}
+                      {m.decisions?.length || 0} decisions
+                    </span>
+                    {m.status && (
+                      <span className="uppercase font-mono text-[9px] px-1 py-0.2 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500 dark:text-zinc-400">
+                        {m.status}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <button
@@ -180,8 +197,20 @@ export const MeetingsPage: React.FC = () => {
 
       {/* Main Discussion Room */}
       {!activeMeeting ? (
-        <div className="flex-1 flex items-center justify-center text-xs text-zinc-500">
-          Select or create a multi-agent meeting.
+        <div className="flex-1 flex flex-col items-center justify-center p-6 gap-3 text-xs text-zinc-500">
+          {errorMsg && (
+            <div className="max-w-md w-full rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-500 flex items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                className="p-0.5 rounded hover:bg-rose-500/15 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <span>Select or create a multi-agent meeting.</span>
         </div>
       ) : (
         <div className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
@@ -193,6 +222,18 @@ export const MeetingsPage: React.FC = () => {
                   <h1 className="text-sm font-semibold truncate">
                     {activeMeeting.title}
                   </h1>
+                  {activeMeeting.status && (
+                    <span
+                      className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-md ${
+                        activeMeeting.status === 'active' ||
+                        activeMeeting.status === 'open'
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {activeMeeting.status}
+                    </span>
+                  )}
                   {activeMeeting.project_id && (
                     <span className="text-[10px] px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-700 dark:text-zinc-200">
                       {projectNameById(activeMeeting.project_id)}
@@ -219,6 +260,18 @@ export const MeetingsPage: React.FC = () => {
             </header>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-6">
+              {errorMsg && (
+                <div className="max-w-3xl mx-auto mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-500 flex items-center justify-between gap-2">
+                  <span>{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="p-0.5 rounded hover:bg-rose-500/15 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {(!activeMeeting.messages || activeMeeting.messages.length === 0) ? (
                 <div className="text-center py-16 text-xs text-zinc-500">
                   No messages yet. Enter a prompt below and click "Run Round" to have each participating agent respond in sequence.

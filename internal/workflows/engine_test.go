@@ -189,4 +189,16 @@ func TestWorkflowSQLitePersistence(t *testing.T) {
 	if runCount != 1 {
 		t.Fatalf("expected 1 persisted workflow_run, got %d", runCount)
 	}
+
+	// Delete should remove from both SQLite and in-memory map.
+	if err := eng1.Delete(ctx, "wf-db"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := eng1.Get(ctx, "wf-db"); err == nil {
+		t.Fatalf("expected error getting deleted workflow from eng1")
+	}
+	eng3 := NewEngine(sqlDB, runner)
+	if _, err := eng3.Get(ctx, "wf-db"); err == nil {
+		t.Fatalf("expected error getting deleted workflow from fresh eng3")
+	}
 }

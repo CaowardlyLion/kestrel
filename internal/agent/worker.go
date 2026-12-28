@@ -216,9 +216,11 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 		},
 	})
 
+	parentAgentID := parseDelegatedParentAgentID(task.Description)
+
 	var allTools []llm.ToolDef
 	if w.eng.tools != nil {
-		allTools, err = w.eng.tools.ListLLMTools(ctx, ag.ID, "")
+		allTools, err = w.eng.tools.ListLLMTools(ctx, ag.ID, parentAgentID)
 		if err != nil {
 			failRun(fmt.Errorf("list tools: %w", err))
 			return
@@ -243,7 +245,7 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 		return
 	}
 
-	messages, executedCalls, stepIndex, iter := replaySteps(taskPrompt, steps, run.Iteration)
+	messages, executedCalls, stepIndex, iter := replaySteps(taskPrompt, steps, run.Iteration, allTools, loadedTools)
 
 	execToolCalls := func(tcs []llm.ToolCall, currentIter int) (paused bool, err error) {
 		for _, tc := range tcs {
@@ -263,13 +265,14 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 
 			approvedID := w.findApprovedForRun(ctx, run.ID, tc.Name, tc.Arguments)
 			execCtx := tools.ExecContext{
-				AgentID:      ag.ID,
-				ProjectID:    task.ProjectID,
-				ProjectRoot:  projectRoot,
-				TaskID:       task.ID,
-				RunID:        run.ID,
-				IsLocalModel: isLocal,
-				ApprovedID:   approvedID,
+				AgentID:       ag.ID,
+				ParentAgentID: parentAgentID,
+				ProjectID:     task.ProjectID,
+				ProjectRoot:   projectRoot,
+				TaskID:        task.ID,
+				RunID:         run.ID,
+				IsLocalModel:  isLocal,
+				ApprovedID:    approvedID,
 			}
 
 			start := time.Now()
@@ -397,6 +400,7 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 			failRun(fmt.Errorf("stream chat: %w", err))
 			return
 		}
+		_ = w.eng.RecordUsage(ctx, "", run.ID, ag.ID, ag.Provider, ag.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, durMs)
 
 		reqBytes, _ := json.Marshal(map[string]any{"iteration": iter, "model": ag.Model})
 		respBytes, _ := json.Marshal(resp)
@@ -508,7 +512,23 @@ type toolStepOutput struct {
 	Output string `json:"output"`
 }
 
-func replaySteps(initialPrompt string, steps []db.TaskRunStep, runIter int) ([]llm.Message, map[string]bool, int, int) {
+func parseDelegatedParentAgentID(desc string) string {
+	for _, prefix := range []string{"[delegated_by_agent:", "[delegated_by agent="} {
+		idx := strings.Index(desc, prefix)
+		if idx < 0 {
+			continue
+		}
+		rest := desc[idx+len(prefix):]
+		end := strings.IndexAny(rest, " \t\r\n]")
+		if end < 0 {
+			return strings.TrimSpace(rest)
+		}
+		return strings.TrimSpace(rest[:end])
+	}
+	return ""
+}
+
+func replaySteps(initialPrompt string, steps []db.TaskRunStep, runIter int, allTools []llm.ToolDef, loadedTools map[string]bool) ([]llm.Message, map[string]bool, int, int) {
 	messages := []llm.Message{
 		{Role: llm.RoleUser, Content: initialPrompt},
 	}
@@ -538,6 +558,9 @@ func replaySteps(initialPrompt string, steps []db.TaskRunStep, runIter int) ([]l
 			}
 			if in.ToolCallID != "" {
 				executedCalls[in.ToolCallID] = true
+			}
+			if st.Name == tools.ToolLoadName && st.ErrorText == "" && loadedTools != nil {
+				_, _ = tools.HandleToolLoad(allTools, loadedTools, in.Arguments)
 			}
 			messages = append(messages, llm.Message{
 				Role:       llm.RoleTool,

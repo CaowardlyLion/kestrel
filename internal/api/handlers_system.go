@@ -130,6 +130,7 @@ func (s *Server) handleSetupInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, token)
+	s.logAudit(r.Context(), "auth", "setup_init", "owner", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"token": token,
@@ -157,6 +158,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, token)
+	s.logAudit(r.Context(), "auth", "login", "owner", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"token": token,
@@ -172,6 +174,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
+	s.logAudit(r.Context(), "auth", "logout", "owner", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -192,6 +195,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	updatedKeys := make([]string, 0, len(payload))
 	for k, v := range payload {
 		if internalAuthSettingKeys[k] {
 			continue
@@ -208,9 +212,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		updatedKeys = append(updatedKeys, k)
 	}
 
 	s.syncRouterKeys(ctx)
+	s.logAudit(ctx, "settings", "update", "", map[string]any{"keys": updatedKeys})
 
 	out, err := s.buildSettingsMap(ctx)
 	if err != nil {

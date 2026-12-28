@@ -91,6 +91,10 @@ func NewServer(
 		meetings:  agent.NewMeetingService(store, router, mem),
 	}
 
+	if toolReg != nil && s.mcpClient != nil {
+		toolReg.SetMCPManager(s.mcpClient)
+	}
+
 	apiMux := http.NewServeMux()
 	s.registerAPIRoutes(apiMux)
 
@@ -120,6 +124,50 @@ func (s *Server) SetNightRunner(n *scheduler.NightRunner) {
 // SetMeetingService sets the MeetingService instance used by meeting endpoints.
 func (s *Server) SetMeetingService(m *agent.MeetingService) {
 	s.meetings = m
+}
+
+// LoadMCPServers connects all enabled external MCP servers from SQLite.
+// Failures for individual servers are non-fatal so startup continues.
+func (s *Server) LoadMCPServers(ctx context.Context) error {
+	if s.store == nil || s.store.DB() == nil || s.mcpClient == nil {
+		return nil
+	}
+	rows, err := s.store.DB().QueryContext(ctx, `
+		SELECT name, command, args_json, env_json
+		FROM mcp_servers
+		WHERE enabled = 1
+		ORDER BY created_at ASC
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var cfgs []mcpclient.ServerConfig
+	for rows.Next() {
+		var name, command, argsJSON, envJSON string
+		if err := rows.Scan(&name, &command, &argsJSON, &envJSON); err != nil {
+			return err
+		}
+		var args []string
+		var env map[string]string
+		_ = json.Unmarshal([]byte(argsJSON), &args)
+		_ = json.Unmarshal([]byte(envJSON), &env)
+		cfgs = append(cfgs, mcpclient.ServerConfig{
+			Name:    name,
+			Command: command,
+			Args:    args,
+			Env:     env,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, cfg := range cfgs {
+		_, _ = s.mcpClient.Connect(ctx, cfg)
+	}
+	return nil
 }
 
 // Close releases background resources owned by the server (e.g. external MCP processes).
@@ -187,6 +235,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions", s.handleListSessions)
 	mux.HandleFunc("POST /api/sessions", s.handleCreateSession)
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
+	mux.HandleFunc("PUT /api/sessions/{id}", s.handleUpdateSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.handleDeleteSession)
 	mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListSessionMessages)
 	mux.HandleFunc("POST /api/sessions/{id}/chat", s.handleChatSSE)

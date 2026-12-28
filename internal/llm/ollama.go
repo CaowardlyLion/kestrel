@@ -19,6 +19,7 @@ const (
 // OllamaProvider implements Provider and Embedder against a local Ollama server.
 type OllamaProvider struct {
 	mu         sync.RWMutex
+	name       string
 	baseURL    string
 	embedModel string
 	batchSize  int
@@ -27,6 +28,14 @@ type OllamaProvider struct {
 
 // NewOllamaProvider creates an OllamaProvider targeting baseURL (defaults to http://127.0.0.1:11434).
 func NewOllamaProvider(baseURL, embedModel string) *OllamaProvider {
+	return NewNamedOllamaProvider("ollama", baseURL, embedModel)
+}
+
+// NewNamedOllamaProvider creates an OllamaProvider with a custom router name.
+func NewNamedOllamaProvider(name, baseURL, embedModel string) *OllamaProvider {
+	if strings.TrimSpace(name) == "" {
+		name = "ollama"
+	}
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultOllamaURL
 	}
@@ -34,6 +43,7 @@ func NewOllamaProvider(baseURL, embedModel string) *OllamaProvider {
 		embedModel = defaultOllamaEmbedModel
 	}
 	return &OllamaProvider{
+		name:       name,
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		embedModel: embedModel,
 		batchSize:  defaultEmbedBatchSize,
@@ -41,7 +51,7 @@ func NewOllamaProvider(baseURL, embedModel string) *OllamaProvider {
 	}
 }
 
-func (p *OllamaProvider) Name() string  { return "ollama" }
+func (p *OllamaProvider) Name() string  { return p.name }
 func (p *OllamaProvider) IsLocal() bool { return true }
 func (p *OllamaProvider) Model() string { return p.embedModel }
 

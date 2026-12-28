@@ -264,6 +264,7 @@ func (s *MeetingService) RunRound(ctx context.Context, meetingID, userPrompt str
 		sysPrompt += buildMeetingPromptSuffix(m, ag)
 		transcript := formatMeetingTranscript(m, ag)
 
+		start := time.Now()
 		resp, err := prov.StreamChat(ctx, llm.ChatRequest{
 			Model:        ag.Model,
 			SystemPrompt: sysPrompt,
@@ -276,9 +277,11 @@ func (s *MeetingService) RunRound(ctx context.Context, meetingID, userPrompt str
 			Temperature: ag.Temperature,
 			MaxTokens:   ag.MaxTokens,
 		}, nil)
+		durMs := time.Since(start).Milliseconds()
 		if err != nil {
 			return nil, fmt.Errorf("agent %q stream chat: %w", ag.ID, err)
 		}
+		_ = (&Engine{store: s.store}).RecordUsage(ctx, "", "", ag.ID, ag.Provider, ag.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, durMs)
 
 		content := strings.TrimSpace(resp.Content)
 		m.Messages = append(m.Messages, MeetingMessage{

@@ -486,6 +486,22 @@ func TestRouter(t *testing.T) {
 	if len(models["ollama"]) != 1 || models["ollama"][0] != "qwen3:8b" {
 		t.Fatalf("unexpected ollama models from ListAllModels: %v", models["ollama"])
 	}
+
+	// Test NewNamedOllamaProvider + Register + Unregister.
+	customOllama := NewNamedOllamaProvider("ollama-remote", ollamaSrv.URL, "")
+	if customOllama.Name() != "ollama-remote" {
+		t.Fatalf("expected name ollama-remote, got %q", customOllama.Name())
+	}
+	r.Register(customOllama)
+	if got, err := r.Get("ollama-remote"); err != nil || got.Name() != "ollama-remote" {
+		t.Fatalf("Get(ollama-remote) = %v, %v", got, err)
+	}
+	r.Unregister("ollama-remote")
+	if _, err := r.Get("ollama-remote"); err == nil {
+		t.Fatalf("expected error after Unregister(ollama-remote)")
+	}
+	// Unregistering a non-existent provider should be a safe no-op.
+	r.Unregister("does-not-exist")
 }
 
 func TestVisionPayloads(t *testing.T) {

@@ -161,6 +161,11 @@ func (s *Server) handleCreateProjectCapability(w http.ResponseWriter, r *http.Re
 	var scopes []string
 	_ = json.Unmarshal([]byte(capRec.ScopesJSON), &scopes)
 
+	s.logAudit(r.Context(), "capability", "create", capRec.ID, map[string]any{
+		"project_id":  capRec.ProjectID,
+		"client_name": capRec.ClientName,
+		"agent_id":    capRec.AgentID,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":          capRec.ID,
 		"project_id":  capRec.ProjectID,
@@ -180,6 +185,7 @@ func (s *Server) handleRevokeCapability(w http.ResponseWriter, r *http.Request) 
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "capability", "revoke", id, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

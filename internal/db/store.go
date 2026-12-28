@@ -438,6 +438,21 @@ func (s *Store) GetSession(ctx context.Context, id string) (*ChatSession, error)
 	return &cs, nil
 }
 
+func (s *Store) UpdateSession(ctx context.Context, id, title, agentID, projectID string) (*ChatSession, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE chat_sessions
+		SET title = ?, agent_id = ?, project_id = ?, updated_at = ?
+		WHERE id = ?
+	`, title, agentID, nullIfEmpty(projectID), nowRFC3339(), id)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRowsAffected(res); err != nil {
+		return nil, err
+	}
+	return s.GetSession(ctx, id)
+}
+
 func (s *Store) ListSessions(ctx context.Context, projectID string) ([]ChatSession, error) {
 	query := `SELECT id, title, agent_id, project_id, created_at, updated_at FROM chat_sessions`
 	var args []any

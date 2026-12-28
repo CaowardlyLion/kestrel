@@ -112,6 +112,147 @@ export const BoardPage: React.FC = () => {
                 const exists = prev.some((s) => s.id === step.id);
                 return exists ? prev : [...prev, step];
               });
+            } else if (ev.event === 'delta') {
+              const chunk = String(d.delta ?? d.text ?? d.content ?? '');
+              if (!chunk) return;
+              setSteps((prev) => {
+                const liveIdx = prev.findIndex(
+                  (s) => s.id === 'live-model-stream',
+                );
+                if (liveIdx >= 0) {
+                  const next = [...prev];
+                  const cur = next[liveIdx];
+                  next[liveIdx] = {
+                    ...cur,
+                    output_json:
+                      (cur.output_json === '{}' ? '' : cur.output_json) + chunk,
+                  };
+                  return next;
+                }
+                const liveStep: TaskRunStep = {
+                  id: 'live-model-stream',
+                  run_id: runId,
+                  step_index: prev.length + 1,
+                  kind: 'model',
+                  name: 'assistant',
+                  input_json: '{}',
+                  output_json: chunk,
+                  duration_ms: 0,
+                  created_at: new Date().toISOString(),
+                };
+                return [...prev, liveStep];
+              });
+            } else if (ev.event === 'tool_start') {
+              const rawId = d.tool_call_id || d.id;
+              const toolCallId = rawId ? String(rawId) : `${Date.now()}`;
+              const name = String(d.name ?? d.tool_name ?? 'tool');
+              const args = d.arguments ?? d.params ?? d.input;
+              const inputStr =
+                typeof args === 'string'
+                  ? args
+                  : JSON.stringify(args ?? {}, null, 2);
+              const stepId = `live-tool-${toolCallId}`;
+              setSteps((prev) => {
+                if (prev.some((s) => s.id === stepId)) return prev;
+                const liveStep: TaskRunStep = {
+                  id: stepId,
+                  run_id: runId,
+                  step_index: prev.length + 1,
+                  kind: 'tool',
+                  name,
+                  input_json: inputStr,
+                  output_json: '{}',
+                  duration_ms: 0,
+                  created_at: new Date().toISOString(),
+                };
+                return [...prev, liveStep];
+              });
+            } else if (ev.event === 'tool_result') {
+              const rawId = d.tool_call_id || d.id;
+              const toolCallId = rawId ? String(rawId) : '';
+              const name = String(d.name ?? d.tool_name ?? 'tool');
+              const isErr = Boolean(d.is_error);
+              const output = d.output ?? d.result ?? '';
+              const outStr =
+                typeof output === 'string'
+                  ? output
+                  : JSON.stringify(output, null, 2);
+              setSteps((prev) => {
+                const targetId = toolCallId ? `live-tool-${toolCallId}` : '';
+                const idx = prev.findIndex(
+                  (s) =>
+                    (targetId && s.id === targetId) ||
+                    (s.kind === 'tool' &&
+                      s.name === name &&
+                      s.output_json === '{}'),
+                );
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = {
+                    ...next[idx],
+                    output_json: isErr ? next[idx].output_json : outStr,
+                    error_text: isErr ? outStr : undefined,
+                  };
+                  return next;
+                }
+                return [
+                  ...prev,
+                  {
+                    id: targetId || `live-tool-res-${Date.now()}`,
+                    run_id: runId,
+                    step_index: prev.length + 1,
+                    kind: 'tool',
+                    name,
+                    input_json: '{}',
+                    output_json: isErr ? '{}' : outStr,
+                    error_text: isErr ? outStr : undefined,
+                    duration_ms: 0,
+                    created_at: new Date().toISOString(),
+                  },
+                ];
+              });
+            } else if (ev.event === 'approval_required') {
+              const appr = (
+                d.approval && typeof d.approval === 'object' ? d.approval : d
+              ) as Record<string, unknown>;
+              const apprId = String(appr.id ?? d.approval_id ?? Date.now());
+              const toolName = String(
+                appr.tool_name ?? d.tool_name ?? 'approval',
+              );
+              const paramsRaw = appr.params_json ?? d.params_json ?? d.params;
+              const inputStr =
+                typeof paramsRaw === 'string'
+                  ? paramsRaw
+                  : JSON.stringify(paramsRaw ?? {}, null, 2);
+              const reason = appr.reason ?? d.reason;
+              setSteps((prev) => {
+                const stepId = `live-appr-${apprId}`;
+                if (prev.some((s) => s.id === stepId)) return prev;
+                return [
+                  ...prev,
+                  {
+                    id: stepId,
+                    run_id: runId,
+                    step_index: prev.length + 1,
+                    kind: 'approval',
+                    name: toolName,
+                    input_json: inputStr,
+                    output_json: reason ? String(reason) : 'Waiting for approval',
+                    duration_ms: 0,
+                    created_at: new Date().toISOString(),
+                  },
+                ];
+              });
+              setSelectedRun((prev) =>
+                prev ? { ...prev, status: 'waiting_approval' } : prev,
+              );
+              loadTasks();
+            } else if (ev.event === 'error') {
+              const errMsg = String(d.error ?? d.message ?? 'Run error');
+              setSelectedRun((prev) =>
+                prev ? { ...prev, status: 'failed', error_text: errMsg } : prev,
+              );
+              loadTasks();
             } else if (ev.event === 'status' || ev.event === 'done') {
               api.getRun(runId).then((fresh) => {
                 setSelectedRun(fresh);

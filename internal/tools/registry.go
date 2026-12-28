@@ -16,12 +16,19 @@ import (
 
 const approvalTTL = 24 * time.Hour
 
+// ExternalMCPPort decouples internal/tools from internal/mcpclient.
+type ExternalMCPPort interface {
+	ToolDefs() []llm.ToolDef
+	CallTool(ctx context.Context, fullName string, args map[string]any) (string, error)
+}
+
 // Registry manages available tools, grant enforcement, and approval-gated invocation.
 type Registry struct {
-	tools map[string]Tool
-	store *db.Store
-	sb    sandbox.Runner
-	mem   MemoryPort
+	tools   map[string]Tool
+	store   *db.Store
+	sb      sandbox.Runner
+	mem     MemoryPort
+	mcpPort ExternalMCPPort
 }
 
 // NewRegistry creates a Registry and registers all built-in tools.
@@ -36,6 +43,11 @@ func NewRegistry(store *db.Store, sb sandbox.Runner, mem MemoryPort) *Registry {
 	r.Register(r.newWebSearchTool())
 	r.Register(r.newWebFetchTool())
 	return r
+}
+
+// SetMCPManager configures the external MCP port for mcp__* tools.
+func (r *Registry) SetMCPManager(m ExternalMCPPort) {
+	r.mcpPort = m
 }
 
 // Register adds or replaces a tool in the registry.
@@ -72,8 +84,12 @@ func (r *Registry) EffectiveMode(ctx context.Context, agentID, parentAgentID, to
 }
 
 func (r *Registry) effectiveModeSingle(ctx context.Context, agentID, toolName string) (string, error) {
-	tool, ok := r.tools[toolName]
-	if !ok {
+	var defaultMode string
+	if tool, ok := r.tools[toolName]; ok {
+		defaultMode = tool.DefaultMode()
+	} else if strings.HasPrefix(toolName, "mcp__") && r.hasExternalMCPTool(toolName) {
+		defaultMode = ModeAsk
+	} else {
 		return ModeDeny, nil
 	}
 	if strings.TrimSpace(agentID) == "" {
@@ -92,7 +108,19 @@ func (r *Registry) effectiveModeSingle(ctx context.Context, agentID, toolName st
 			return normalizeMode(g.Mode), nil
 		}
 	}
-	return normalizeMode(tool.DefaultMode()), nil
+	return normalizeMode(defaultMode), nil
+}
+
+func (r *Registry) hasExternalMCPTool(toolName string) bool {
+	if r.mcpPort == nil {
+		return false
+	}
+	for _, td := range r.mcpPort.ToolDefs() {
+		if td.Name == toolName {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeMode(mode string) string {
@@ -149,6 +177,23 @@ func (r *Registry) ListLLMTools(ctx context.Context, agentID, parentAgentID stri
 			Parameters:  t.Parameters(),
 		})
 	}
+
+	if r.mcpPort != nil {
+		mcpDefs := append([]llm.ToolDef(nil), r.mcpPort.ToolDefs()...)
+		sort.Slice(mcpDefs, func(i, j int) bool {
+			return mcpDefs[i].Name < mcpDefs[j].Name
+		})
+		for _, td := range mcpDefs {
+			mode, err := r.EffectiveMode(ctx, agentID, parentAgentID, td.Name)
+			if err != nil {
+				return nil, err
+			}
+			if mode == ModeDeny {
+				continue
+			}
+			defs = append(defs, td)
+		}
+	}
 	return defs, nil
 }
 
@@ -163,15 +208,23 @@ func (r *Registry) Invoke(ctx context.Context, execCtx ExecContext, toolName str
 	}
 
 	tool, ok := r.tools[toolName]
-	if !ok {
+	isExternalMCP := !ok && strings.HasPrefix(toolName, "mcp__") && r.mcpPort != nil && r.hasExternalMCPTool(toolName)
+	if !ok && !isExternalMCP {
 		return "", fmt.Errorf("tools: unknown tool %q", toolName)
+	}
+
+	execute := func() (string, error) {
+		if isExternalMCP {
+			return r.callExternalMCP(ctx, toolName, rawArgs)
+		}
+		return tool.Execute(ctx, execCtx, rawArgs)
 	}
 
 	if execCtx.ApprovedID != "" {
 		if err := r.consumeApproval(ctx, execCtx.ApprovedID, execCtx.AgentID, toolName); err != nil {
 			return "", err
 		}
-		return tool.Execute(ctx, execCtx, rawArgs)
+		return execute()
 	}
 
 	if mode == ModeAsk {
@@ -194,7 +247,20 @@ func (r *Registry) Invoke(ctx context.Context, execCtx ExecContext, toolName str
 		return "", &ErrApprovalRequired{Approval: appr}
 	}
 
-	return tool.Execute(ctx, execCtx, rawArgs)
+	return execute()
+}
+
+func (r *Registry) callExternalMCP(ctx context.Context, toolName string, rawArgs json.RawMessage) (string, error) {
+	argsMap := map[string]any{}
+	if len(strings.TrimSpace(string(rawArgs))) > 0 {
+		if err := json.Unmarshal(rawArgs, &argsMap); err != nil {
+			return "", fmt.Errorf("tools: invalid arguments for %q: %w", toolName, err)
+		}
+		if argsMap == nil {
+			argsMap = map[string]any{}
+		}
+	}
+	return r.mcpPort.CallTool(ctx, toolName, argsMap)
 }
 
 func (r *Registry) consumeApproval(ctx context.Context, approvalID, agentID, toolName string) error {

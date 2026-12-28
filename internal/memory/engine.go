@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ func NewEngine(store *db.Store, embedder llm.Embedder) (*Engine, error) {
 // RecallRequest configures a hybrid memory search.
 type RecallRequest struct {
 	Query        string
+	History      []string
 	ProjectID    string
 	TaskID       string
 	IsLocalModel bool
@@ -162,8 +164,13 @@ func (e *Engine) Recall(ctx context.Context, req RecallRequest) ([]RecallResult,
 		limit = 10
 	}
 
+	if len(req.History) > 0 {
+		req.Query = e.RewriteFollowUpQuery(req.History, req.Query)
+	}
+	includeReplaced := isPastQuery(req.Query)
+
 	qVec, qModel := e.embed.Embed(ctx, req.Query)
-	hits := e.index.Search(req.Query, qVec, qModel, allowed, limit)
+	hits := e.index.SearchWithReplaced(req.Query, qVec, qModel, allowed, limit, includeReplaced)
 
 	results := make([]RecallResult, 0, len(hits))
 	for _, h := range hits {
@@ -174,17 +181,47 @@ func (e *Engine) Recall(ctx context.Context, req RecallRequest) ([]RecallResult,
 			}
 			return nil, err
 		}
-		if mem.Status != "active" {
+		if mem.Status != "active" && (!includeReplaced || mem.Status != "replaced") {
 			continue
 		}
+		score := h.Score + e.TemporalRankBoost(req.Query, mem)
 		results = append(results, RecallResult{
 			Memory:   mem,
-			Score:    h.Score,
+			Score:    score,
 			Lexical:  h.Lexical,
 			Semantic: h.Semantic,
 		})
 	}
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].Score != results[j].Score {
+			return results[i].Score > results[j].Score
+		}
+		return results[i].Memory.ID < results[j].Memory.ID
+	})
 	return results, nil
+}
+
+func isPastQuery(query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return false
+	}
+	hasPast := false
+	for _, phrase := range pastTemporalPhrases {
+		if containsWordOrPhrase(q, phrase) {
+			hasPast = true
+			break
+		}
+	}
+	if !hasPast {
+		return false
+	}
+	for _, phrase := range currentTemporalPhrases {
+		if containsWordOrPhrase(q, phrase) {
+			return false
+		}
+	}
+	return true
 }
 
 // Save redacts secrets, applies learning triage for agent/coding_app writes,
@@ -298,6 +335,7 @@ func (e *Engine) Save(ctx context.Context, req SaveRequest) (*SaveResult, error)
 			return nil, err
 		}
 		e.index.Upsert(existing, vec)
+		_ = e.ExtractAndLinkEntities(ctx, existing)
 		return &SaveResult{Memory: existing}, nil
 	}
 
@@ -346,10 +384,11 @@ func (e *Engine) Save(ctx context.Context, req SaveRequest) (*SaveResult, error)
 		if err := e.store.UpdateMemory(ctx, existing); err != nil {
 			return nil, err
 		}
-		e.index.Remove(existing.ID)
+		e.index.Upsert(existing, nil)
 	}
 
 	e.index.Upsert(mem, vec)
+	_ = e.ExtractAndLinkEntities(ctx, mem)
 	return &SaveResult{Memory: mem}, nil
 }
 
@@ -419,8 +458,9 @@ func (e *Engine) Supersede(ctx context.Context, memoryID, newContent, changedBy,
 		return nil, err
 	}
 
-	e.index.Remove(old.ID)
+	e.index.Upsert(old, nil)
 	e.index.Upsert(newMem, vec)
+	_ = e.ExtractAndLinkEntities(ctx, newMem)
 	return newMem, nil
 }
 

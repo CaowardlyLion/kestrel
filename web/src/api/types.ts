@@ -349,6 +349,8 @@ export interface NightReport {
 export interface ProjectSummary {
   id: string;
   project_id: string;
+  kind?: string;
+  summary?: string;
   summary_date?: string;
   summary_text?: string;
   content?: string;

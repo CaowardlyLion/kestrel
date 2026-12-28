@@ -358,6 +358,14 @@ export const api = {
       body: JSON.stringify(data),
     }),
   getSession: (id: string) => apiFetch<ChatSession>(`/api/sessions/${id}`),
+  updateSession: (
+    id: string,
+    data: { title?: string; agent_id?: string; project_id?: string | null },
+  ) =>
+    apiFetch<ChatSession>(`/api/sessions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
   deleteSession: (id: string) =>
     apiFetch<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   getSessionMessages: (id: string) =>

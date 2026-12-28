@@ -34,6 +34,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "agent", "create", a.ID, map[string]any{"name": a.Name, "provider": a.Provider, "model": a.Model})
 	writeJSON(w, http.StatusCreated, a)
 }
 
@@ -107,6 +108,7 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "agent", "update", existing.ID, map[string]any{"name": existing.Name})
 	writeJSON(w, http.StatusOK, existing)
 }
 
@@ -116,6 +118,7 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "agent", "delete", id, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -163,6 +166,7 @@ func (s *Server) handleUpdateAgentGrants(w http.ResponseWriter, r *http.Request)
 	if updated == nil {
 		updated = []db.AgentToolGrant{}
 	}
+	s.logAudit(r.Context(), "agent", "set_grants", id, map[string]any{"count": len(updated)})
 	writeJSON(w, http.StatusOK, updated)
 }
 

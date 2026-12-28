@@ -88,6 +88,13 @@ func (r *Router) Register(p Provider) {
 	r.providers[p.Name()] = p
 }
 
+// Unregister removes a provider from the router by name.
+func (r *Router) Unregister(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.providers, name)
+}
+
 // Get returns the configured Provider for name, or an error if unknown.
 func (r *Router) Get(name string) (Provider, error) {
 	r.mu.RLock()

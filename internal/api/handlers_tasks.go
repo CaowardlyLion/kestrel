@@ -154,7 +154,7 @@ func (s *Server) handleRunTask(w http.ResponseWriter, r *http.Request) {
 		t.Status = "in_progress"
 	}
 	_ = s.store.UpdateTask(r.Context(), t)
-
+	s.logAudit(r.Context(), "task", "run", t.ID, map[string]any{"run_id": run.ID, "agent_id": agentID})
 	writeJSON(w, http.StatusCreated, run)
 }
 
@@ -294,6 +294,11 @@ func (s *Server) handleApproveTool(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "approval", "approve", id, map[string]any{
+		"tool_name":  updated.ToolName,
+		"run_id":     updated.RunID,
+		"session_id": updated.SessionID,
+	})
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -308,5 +313,10 @@ func (s *Server) handleDenyTool(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	s.logAudit(r.Context(), "approval", "deny", id, map[string]any{
+		"tool_name":  updated.ToolName,
+		"run_id":     updated.RunID,
+		"session_id": updated.SessionID,
+	})
 	writeJSON(w, http.StatusOK, updated)
 }

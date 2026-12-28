@@ -36,13 +36,14 @@ type SearchHit struct {
 type RecallIndex struct {
 	mu sync.RWMutex
 
-	ids     []string
-	drawers []string
-	layers  []string
-	vectors [][]float32
-	models  []string
-	docLens []int
-	content []string
+	ids      []string
+	drawers  []string
+	layers   []string
+	statuses []string
+	vectors  [][]float32
+	models   []string
+	docLens  []int
+	content  []string
 
 	idToIdx     map[string]int
 	terms       map[string][]posting
@@ -57,9 +58,13 @@ func NewRecallIndex() *RecallIndex {
 	}
 }
 
-// LoadFromStore clears the index and loads all active memories from store.
+// LoadFromStore clears the index and loads all active and replaced memories from store.
 func (idx *RecallIndex) LoadFromStore(ctx context.Context, store *db.Store) error {
-	mems, err := store.ListMemories(ctx, "", "", "active")
+	activeMems, err := store.ListMemories(ctx, "", "", "active")
+	if err != nil {
+		return err
+	}
+	replacedMems, err := store.ListMemories(ctx, "", "", "replaced")
 	if err != nil {
 		return err
 	}
@@ -70,24 +75,30 @@ func (idx *RecallIndex) LoadFromStore(ctx context.Context, store *db.Store) erro
 	idx.ids = nil
 	idx.drawers = nil
 	idx.layers = nil
+	idx.statuses = nil
 	idx.vectors = nil
 	idx.models = nil
 	idx.docLens = nil
 	idx.content = nil
-	idx.idToIdx = make(map[string]int, len(mems))
+	idx.idToIdx = make(map[string]int, len(activeMems)+len(replacedMems))
 	idx.terms = make(map[string][]posting)
 	idx.totalDocLen = 0
 
-	for i := range mems {
-		m := &mems[i]
+	for i := range activeMems {
+		m := &activeMems[i]
+		vec := DecodeVector(m.Embedding)
+		idx.upsertLocked(m, vec)
+	}
+	for i := range replacedMems {
+		m := &replacedMems[i]
 		vec := DecodeVector(m.Embedding)
 		idx.upsertLocked(m, vec)
 	}
 	return nil
 }
 
-// Upsert inserts or updates an active memory in the index.
-// If mem.Status != "active", it removes the memory from the index.
+// Upsert inserts or updates an active or replaced memory in the index.
+// If mem.Status is neither "active" nor "replaced" (nor empty), it removes the memory from the index.
 func (idx *RecallIndex) Upsert(mem *db.Memory, vec []float32) {
 	if mem == nil {
 		return
@@ -95,7 +106,7 @@ func (idx *RecallIndex) Upsert(mem *db.Memory, vec []float32) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
-	if mem.Status != "" && mem.Status != "active" {
+	if mem.Status != "" && mem.Status != "active" && mem.Status != "replaced" {
 		idx.removeLocked(mem.ID)
 		return
 	}
@@ -120,9 +131,15 @@ func (idx *RecallIndex) upsertLocked(mem *db.Memory, vec []float32) {
 	tokens := tokenize(mem.Content)
 	docIdx := len(idx.ids)
 
+	status := mem.Status
+	if status == "" {
+		status = "active"
+	}
+
 	idx.ids = append(idx.ids, mem.ID)
 	idx.drawers = append(idx.drawers, drawerKey(mem.DrawerKind, mem.DrawerKey))
 	idx.layers = append(idx.layers, mem.Layer)
+	idx.statuses = append(idx.statuses, status)
 	idx.vectors = append(idx.vectors, cloneVec(vec))
 	idx.models = append(idx.models, mem.EmbeddingModel)
 	idx.docLens = append(idx.docLens, len(tokens))
@@ -162,6 +179,7 @@ func (idx *RecallIndex) removeLocked(id string) {
 		idx.ids[pos] = swappedID
 		idx.drawers[pos] = idx.drawers[last]
 		idx.layers[pos] = idx.layers[last]
+		idx.statuses[pos] = idx.statuses[last]
 		idx.vectors[pos] = idx.vectors[last]
 		idx.models[pos] = idx.models[last]
 		idx.docLens[pos] = idx.docLens[last]
@@ -181,6 +199,7 @@ func (idx *RecallIndex) removeLocked(id string) {
 	idx.ids = idx.ids[:last]
 	idx.drawers = idx.drawers[:last]
 	idx.layers = idx.layers[:last]
+	idx.statuses = idx.statuses[:last]
 	idx.vectors = idx.vectors[:last]
 	idx.models = idx.models[:last]
 	idx.docLens = idx.docLens[:last]
@@ -216,6 +235,12 @@ func (idx *RecallIndex) repointPostingLocked(term string, oldIdx, newIdx int) {
 
 // Search scores active memories in allowedDrawers using hybrid BM25 + cosine similarity.
 func (idx *RecallIndex) Search(query string, queryVec []float32, queryModel string, allowedDrawers map[string]bool, limit int) []SearchHit {
+	return idx.SearchWithReplaced(query, queryVec, queryModel, allowedDrawers, limit, false)
+}
+
+// SearchWithReplaced scores memories in allowedDrawers using hybrid BM25 + cosine similarity,
+// optionally including replaced memories when includeReplaced is true.
+func (idx *RecallIndex) SearchWithReplaced(query string, queryVec []float32, queryModel string, allowedDrawers map[string]bool, limit int, includeReplaced bool) []SearchHit {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
@@ -249,6 +274,9 @@ func (idx *RecallIndex) Search(query string, queryVec []float32, queryModel stri
 			if !isDrawerAllowed(idx.drawers[p.docIdx], allowedDrawers) {
 				continue
 			}
+			if !includeReplaced && idx.statuses[p.docIdx] != "active" {
+				continue
+			}
 			dl := float64(idx.docLens[p.docIdx])
 			tf := float64(p.tf)
 			tfNorm := (tf * (bm25K1 + 1.0)) / (tf + bm25K1*(1.0-bm25B+bm25B*(dl/avgDocLen)))
@@ -264,6 +292,9 @@ func (idx *RecallIndex) Search(query string, queryVec []float32, queryModel stri
 
 	for i := 0; i < n; i++ {
 		if !isDrawerAllowed(idx.drawers[i], allowedDrawers) {
+			continue
+		}
+		if !includeReplaced && idx.statuses[i] != "active" {
 			continue
 		}
 

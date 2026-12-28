@@ -219,6 +219,23 @@ func (e *Engine) Get(ctx context.Context, workflowID string) (*Workflow, error) 
 	return &wf, nil
 }
 
+// Delete removes a workflow by ID from SQLite (if configured) and from the in-memory map.
+func (e *Engine) Delete(ctx context.Context, workflowID string) error {
+	if err := e.ensureTables(ctx); err != nil {
+		return fmt.Errorf("ensure workflow tables: %w", err)
+	}
+	if e.db != nil {
+		if _, err := e.db.ExecContext(ctx, `DELETE FROM workflows WHERE id = ?`, workflowID); err != nil {
+			return fmt.Errorf("delete workflow %q: %w", workflowID, err)
+		}
+	}
+
+	e.mu.Lock()
+	delete(e.workflows, workflowID)
+	e.mu.Unlock()
+	return nil
+}
+
 // Run executes a registered workflow DAG in topological order with the given input.
 func (e *Engine) Run(ctx context.Context, workflowID string, input map[string]any) (*WorkflowRun, error) {
 	wf, err := e.Get(ctx, workflowID)

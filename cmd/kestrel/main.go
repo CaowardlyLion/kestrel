@@ -138,6 +138,7 @@ func runServe(args []string) error {
 	if err := srv.LoadCustomProviders(ctx); err != nil {
 		return fmt.Errorf("load custom providers: %w", err)
 	}
+	_ = srv.LoadMCPServers(ctx)
 
 	workers.Start(ctx)
 	if err := sched.Start(ctx); err != nil {

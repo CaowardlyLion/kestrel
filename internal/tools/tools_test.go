@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ericcao/kestrel/internal/db"
+	"github.com/ericcao/kestrel/internal/llm"
 	"github.com/ericcao/kestrel/internal/sandbox"
 )
 
@@ -402,5 +403,133 @@ func TestGuideReadAndDelegationAndMemory(t *testing.T) {
 	}
 	if !strings.Contains(delOut, "child-agent") || !strings.Contains(delOut, "parent-task-1") {
 		t.Fatalf("unexpected delegate_to_agent output: %s", delOut)
+	}
+}
+
+type mockExternalMCPPort struct {
+	defs     []llm.ToolDef
+	lastName string
+	lastArgs map[string]any
+	result   string
+	err      error
+}
+
+func (m *mockExternalMCPPort) ToolDefs() []llm.ToolDef {
+	return m.defs
+}
+
+func (m *mockExternalMCPPort) CallTool(ctx context.Context, fullName string, args map[string]any) (string, error) {
+	m.lastName = fullName
+	m.lastArgs = args
+	if m.err != nil {
+		return "", m.err
+	}
+	return m.result, nil
+}
+
+func TestExternalMCPPortGrantsAndInvoke(t *testing.T) {
+	store, reg, _, _, parentID, childID := setupTestEnv(t)
+	ctx := context.Background()
+
+	mcp := &mockExternalMCPPort{
+		defs: []llm.ToolDef{
+			{Name: "mcp__demo__echo", Description: "Echo text", Parameters: map[string]any{"type": "object"}},
+			{Name: "mcp__demo__drop", Description: "Drop data", Parameters: map[string]any{"type": "object"}},
+		},
+		result: `{"echoed":"hi"}`,
+	}
+	reg.SetMCPManager(mcp)
+
+	// Deny mcp__demo__drop for child; leave mcp__demo__echo at default ("ask").
+	if err := store.SetToolGrants(ctx, childID, []db.AgentToolGrant{
+		{ToolName: "mcp__demo__drop", Mode: ModeDeny},
+	}); err != nil {
+		t.Fatalf("SetToolGrants: %v", err)
+	}
+
+	defs, err := reg.ListLLMTools(ctx, childID, "")
+	if err != nil {
+		t.Fatalf("ListLLMTools: %v", err)
+	}
+	hasEcho, hasDrop := false, false
+	for _, d := range defs {
+		if d.Name == "mcp__demo__echo" {
+			hasEcho = true
+		}
+		if d.Name == "mcp__demo__drop" {
+			hasDrop = true
+		}
+	}
+	if !hasEcho {
+		t.Fatalf("expected mcp__demo__echo in ListLLMTools")
+	}
+	if hasDrop {
+		t.Fatalf("did not expect denied mcp__demo__drop in ListLLMTools")
+	}
+
+	// Denied MCP tool must be refused.
+	if _, err := reg.Invoke(ctx, ExecContext{AgentID: childID}, "mcp__demo__drop", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("expected permission denied for mcp__demo__drop, got %v", err)
+	}
+
+	// Default "ask" MCP tool must trigger approval gate.
+	_, err = reg.Invoke(ctx, ExecContext{AgentID: childID, RunID: "run-mcp", SessionID: "sess-mcp"}, "mcp__demo__echo", json.RawMessage(`{"text":"hi"}`))
+	var apprErr *ErrApprovalRequired
+	if !errors.As(err, &apprErr) {
+		t.Fatalf("expected ErrApprovalRequired for mcp__demo__echo, got %v", err)
+	}
+
+	// Approve and re-invoke with ApprovedID.
+	if err := store.DecideApproval(ctx, apprErr.Approval.ID, "approved"); err != nil {
+		t.Fatalf("DecideApproval: %v", err)
+	}
+	out, err := reg.Invoke(ctx, ExecContext{AgentID: childID, ApprovedID: apprErr.Approval.ID}, "mcp__demo__echo", json.RawMessage(`{"text":"hi"}`))
+	if err != nil {
+		t.Fatalf("approved mcp__demo__echo failed: %v", err)
+	}
+	if out != `{"echoed":"hi"}` || mcp.lastName != "mcp__demo__echo" || mcp.lastArgs["text"] != "hi" {
+		t.Fatalf("unexpected mcp CallTool result: out=%q name=%q args=%+v", out, mcp.lastName, mcp.lastArgs)
+	}
+
+	// Grant allow on child, but parent has default "ask" -> parent intersection keeps "ask".
+	if err := store.SetToolGrants(ctx, childID, []db.AgentToolGrant{
+		{ToolName: "mcp__demo__echo", Mode: ModeAllow},
+	}); err != nil {
+		t.Fatalf("SetToolGrants allow: %v", err)
+	}
+	mode, err := reg.EffectiveMode(ctx, childID, parentID, "mcp__demo__echo")
+	if err != nil || mode != ModeAsk {
+		t.Fatalf("expected intersected mode ask, got %q (err=%v)", mode, err)
+	}
+	// Without parent, child's allow executes directly.
+	out, err = reg.Invoke(ctx, ExecContext{AgentID: childID}, "mcp__demo__echo", json.RawMessage(`{"text":"direct"}`))
+	if err != nil || mcp.lastArgs["text"] != "direct" {
+		t.Fatalf("direct allow mcp__demo__echo failed: out=%q err=%v args=%+v", out, err, mcp.lastArgs)
+	}
+}
+
+func TestHandleToolLoadPartialUnknownReturnsWarning(t *testing.T) {
+	all := sampleToolDefs()
+	loaded := map[string]bool{}
+
+	out, err := HandleToolLoad(all, loaded, json.RawMessage(`{"names":["file_read","missing_tool"]}`))
+	if err != nil {
+		t.Fatalf("HandleToolLoad partial: %v", err)
+	}
+	if !loaded["file_read"] {
+		t.Fatalf("expected valid tool file_read to be marked loaded")
+	}
+	var resp struct {
+		Tools   []llm.ToolDef `json:"tools"`
+		Warning string        `json:"warning"`
+	}
+	if err := json.Unmarshal([]byte(out), &resp); err != nil {
+		t.Fatalf("unmarshal partial response: %v (raw=%s)", err, out)
+	}
+	if len(resp.Tools) != 1 || resp.Tools[0].Name != "file_read" {
+		t.Fatalf("unexpected tools in partial response: %+v", resp.Tools)
+	}
+	if !strings.Contains(resp.Warning, "missing_tool") {
+		t.Fatalf("expected warning mentioning missing_tool, got %q", resp.Warning)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ericcao/kestrel/internal/db"
 	"github.com/ericcao/kestrel/internal/llm"
@@ -109,10 +110,18 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 	}
 	isLocal := prov.IsLocal()
 
-	sysPrompt, recalled, err := BuildSystemPrompt(ctx, e.store, e.mem, ag, sess.ProjectID, "", isLocal, userContent)
+	history, err := e.store.ListMessages(ctx, sessionID)
+	if err != nil {
+		return fail("list messages", err)
+	}
+	recentUserHistory := recentUserMessages(history, 5)
+
+	memStart := time.Now()
+	sysPrompt, recalled, err := BuildSystemPromptWithHistory(ctx, e.store, e.mem, ag, sess.ProjectID, "", isLocal, userContent, recentUserHistory)
 	if err != nil {
 		return fail("build system prompt", err)
 	}
+	memoryMs := time.Since(memStart).Milliseconds()
 
 	emit("meta", map[string]any{
 		"session_id":     sessionID,
@@ -122,10 +131,6 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		"recalled_count": len(recalled),
 	})
 
-	history, err := e.store.ListMessages(ctx, sessionID)
-	if err != nil {
-		return fail("list messages", err)
-	}
 	messages := dbMessagesToLLM(history)
 	if len(images) > 0 && len(messages) > 0 && messages[len(messages)-1].Role == llm.RoleUser {
 		messages[len(messages)-1].Images = images
@@ -150,6 +155,11 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		}
 	}
 
+	turnStart := time.Now()
+	var ttftMs int64
+	var gotFirstDelta bool
+	var totalPromptTokens, totalCompletionTokens int
+
 	for iter := 0; iter < maxToolIterations; iter++ {
 		if ctx.Err() != nil {
 			return nil
@@ -170,6 +180,10 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 			ProjectRoot:  projectRoot,
 		}, func(se llm.StreamEvent) {
 			if se.Type == llm.EventDelta && se.Delta != "" {
+				if !gotFirstDelta {
+					gotFirstDelta = true
+					ttftMs = time.Since(turnStart).Milliseconds()
+				}
 				emit("delta", map[string]any{"delta": se.Delta})
 			}
 		})
@@ -180,6 +194,8 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 			emit("error", map[string]any{"error": err.Error()})
 			return fmt.Errorf("stream chat: %w", err)
 		}
+		totalPromptTokens += resp.Usage.PromptTokens
+		totalCompletionTokens += resp.Usage.CompletionTokens
 
 		tcJSON := "[]"
 		if len(resp.ToolCalls) > 0 {
@@ -205,9 +221,16 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		})
 
 		if len(resp.ToolCalls) == 0 {
+			totalMs := time.Since(turnStart).Milliseconds()
+			_ = e.RecordUsage(ctx, sessionID, "", ag.ID, ag.Provider, ag.Model, totalPromptTokens, totalCompletionTokens, totalMs)
 			emit("done", map[string]any{
 				"content": resp.Content,
 				"usage":   resp.Usage,
+				"timings": map[string]any{
+					"memory_ms": memoryMs,
+					"ttft_ms":   ttftMs,
+					"total_ms":  totalMs,
+				},
 			})
 			return nil
 		}
@@ -289,8 +312,35 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		}
 	}
 
-	emit("done", map[string]any{"max_iterations_reached": true})
+	totalMs := time.Since(turnStart).Milliseconds()
+	_ = e.RecordUsage(ctx, sessionID, "", ag.ID, ag.Provider, ag.Model, totalPromptTokens, totalCompletionTokens, totalMs)
+	emit("done", map[string]any{
+		"max_iterations_reached": true,
+		"timings": map[string]any{
+			"memory_ms": memoryMs,
+			"ttft_ms":   ttftMs,
+			"total_ms":  totalMs,
+		},
+	})
 	return nil
+}
+
+func recentUserMessages(msgs []db.ChatMessage, limit int) []string {
+	if limit <= 0 || len(msgs) <= 1 {
+		return nil
+	}
+	// Exclude the just-appended final user message so History contains prior turns.
+	prior := msgs[:len(msgs)-1]
+	var out []string
+	for i := len(prior) - 1; i >= 0 && len(out) < limit; i-- {
+		if prior[i].Role == string(llm.RoleUser) && strings.TrimSpace(prior[i].Content) != "" {
+			out = append(out, prior[i].Content)
+		}
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
 }
 
 // ExecuteApprovedChatTool executes a previously approved tool call for a chat session

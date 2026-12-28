@@ -69,6 +69,49 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sess)
 }
 
+func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	existing, err := s.store.GetSession(r.Context(), id)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+
+	var req struct {
+		Title     *string `json:"title"`
+		AgentID   *string `json:"agent_id"`
+		ProjectID *string `json:"project_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	title := existing.Title
+	if req.Title != nil {
+		if trimmed := strings.TrimSpace(*req.Title); trimmed != "" {
+			title = trimmed
+		}
+	}
+	agentID := existing.AgentID
+	if req.AgentID != nil {
+		if trimmed := strings.TrimSpace(*req.AgentID); trimmed != "" {
+			agentID = trimmed
+		}
+	}
+	projectID := existing.ProjectID
+	if req.ProjectID != nil {
+		projectID = strings.TrimSpace(*req.ProjectID)
+	}
+
+	updated, err := s.store.UpdateSession(r.Context(), id, title, agentID, projectID)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.store.DeleteSession(r.Context(), id); err != nil {

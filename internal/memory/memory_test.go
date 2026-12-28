@@ -567,3 +567,170 @@ func TestSafeWriteFileSyncProjectFilesAndWhereAppears(t *testing.T) {
 		t.Fatalf("expected marker %q in %q", expectedMarker, occ[0].Text)
 	}
 }
+
+func TestSaveAutoPopulatesMemoryGraph(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	eng, err := NewEngine(store, nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	res, err := eng.Save(ctx, SaveRequest{
+		DrawerKind: "owner",
+		Content:    "Kestrel uses SQLite and Ollama for local inference.",
+		Source:     "owner",
+	})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	graph, err := eng.GetMemoryGraph(ctx)
+	if err != nil {
+		t.Fatalf("GetMemoryGraph: %v", err)
+	}
+	edges, ok := graph["edges"].([]map[string]any)
+	if !ok || len(edges) == 0 {
+		t.Fatalf("expected graph edges auto-populated on Save, got %+v", graph)
+	}
+	foundSource := false
+	for _, edge := range edges {
+		if edge["source"] == res.Memory.ID {
+			foundSource = true
+			break
+		}
+	}
+	if !foundSource {
+		t.Fatalf("expected edge from saved memory %s, got %+v", res.Memory.ID, edges)
+	}
+}
+
+func TestRecallWithHistoryRewritesFollowUp(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	eng, err := NewEngine(store, nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	_, err = eng.Save(ctx, SaveRequest{
+		DrawerKind: "owner",
+		Content:    "Redis cache cluster failed due to maxmemory eviction policy.",
+		Source:     "owner",
+	})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	// Without history, "Why did it fail?" has no overlap with "Redis".
+	noHist, err := eng.Recall(ctx, RecallRequest{
+		Query:        "Why did it fail?",
+		IsLocalModel: true,
+		Limit:        5,
+	})
+	if err != nil {
+		t.Fatalf("Recall without history: %v", err)
+	}
+	if len(noHist) != 0 {
+		t.Fatalf("expected 0 hits without history, got %d", len(noHist))
+	}
+
+	// With history mentioning Redis, Recall rewrites the follow-up query and finds it.
+	withHist, err := eng.Recall(ctx, RecallRequest{
+		Query:        "Why did it fail?",
+		History:      []string{"We noticed errors on the Redis cluster."},
+		IsLocalModel: true,
+		Limit:        5,
+	})
+	if err != nil {
+		t.Fatalf("Recall with history: %v", err)
+	}
+	if len(withHist) == 0 || !strings.Contains(withHist[0].Memory.Content, "Redis") {
+		t.Fatalf("expected Redis memory via follow-up rewrite, got %+v", withHist)
+	}
+}
+
+func TestRecallTemporalReplacedVisibility(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	eng, err := NewEngine(store, nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	v1, err := eng.Save(ctx, SaveRequest{
+		DrawerKind: "owner",
+		TopicKey:   "database",
+		Content:    "We use MySQL as our primary database.",
+		Source:     "owner",
+	})
+	if err != nil {
+		t.Fatalf("Save v1: %v", err)
+	}
+
+	v2, err := eng.Supersede(ctx, v1.Memory.ID, "We use PostgreSQL as our primary database.", "owner", "migrated")
+	if err != nil {
+		t.Fatalf("Supersede: %v", err)
+	}
+
+	// "now" query must hide the replaced MySQL memory.
+	nowHits, err := eng.Recall(ctx, RecallRequest{
+		Query:        "what database do we use now?",
+		IsLocalModel: true,
+		Limit:        10,
+	})
+	if err != nil {
+		t.Fatalf("Recall now: %v", err)
+	}
+	for _, h := range nowHits {
+		if h.Memory.ID == v1.Memory.ID || h.Memory.Status == "replaced" {
+			t.Fatalf("expected replaced memory hidden for now query, got %+v", h.Memory)
+		}
+	}
+	if len(nowHits) == 0 || nowHits[0].Memory.ID != v2.ID {
+		t.Fatalf("expected active PostgreSQL memory for now query, got %+v", nowHits)
+	}
+
+	// Past-tense query must surface the replaced MySQL memory and boost it above active.
+	pastHits, err := eng.Recall(ctx, RecallRequest{
+		Query:        "what did we use previously?",
+		IsLocalModel: true,
+		Limit:        10,
+	})
+	if err != nil {
+		t.Fatalf("Recall past: %v", err)
+	}
+	foundReplaced := false
+	for _, h := range pastHits {
+		if h.Memory.ID == v1.Memory.ID && h.Memory.Status == "replaced" {
+			foundReplaced = true
+			break
+		}
+	}
+	if !foundReplaced {
+		t.Fatalf("expected replaced MySQL memory surfaced for past query, got %+v", pastHits)
+	}
+	if pastHits[0].Memory.ID != v1.Memory.ID {
+		t.Fatalf("expected replaced memory to rank first on past query, got %+v", pastHits[0].Memory)
+	}
+
+	// Reloading a fresh Engine from store must also load replaced memories.
+	eng2, err := NewEngine(store, nil)
+	if err != nil {
+		t.Fatalf("NewEngine reload: %v", err)
+	}
+	reloadedPast, err := eng2.Recall(ctx, RecallRequest{
+		Query:        "what did we use previously?",
+		IsLocalModel: true,
+		Limit:        10,
+	})
+	if err != nil {
+		t.Fatalf("Recall past after reload: %v", err)
+	}
+	if len(reloadedPast) == 0 || reloadedPast[0].Memory.ID != v1.Memory.ID {
+		t.Fatalf("expected replaced memory surfaced first after reload, got %+v", reloadedPast)
+	}
+}

@@ -48,6 +48,17 @@ interface LiveAssistantState {
   approvals: InlineApproval[];
 }
 
+interface ReplyMeta {
+  sessionId: string;
+  recalledCount?: number;
+  provider?: string;
+  model?: string;
+  memoryMs?: number;
+  ttftMs?: number;
+  totalMs?: number;
+  totalTokens?: number;
+}
+
 interface SlashCommandDef {
   name: '/btw' | '/export' | '/fork' | '/new' | '/memory';
   argHint?: string;
@@ -111,6 +122,7 @@ export const ChatPage: React.FC = () => {
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [liveState, setLiveState] = useState<LiveAssistantState | null>(null);
+  const [replyMeta, setReplyMeta] = useState<ReplyMeta | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [btwLoading, setBtwLoading] = useState(false);
@@ -212,8 +224,10 @@ export const ChatPage: React.FC = () => {
       if (arr.length > 0 && !activeSessionId) {
         setActiveSessionId(arr[0].id);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load chat sessions',
+      );
     }
   };
 
@@ -221,8 +235,11 @@ export const ChatPage: React.FC = () => {
     try {
       const msgs = await api.getSessionMessages(sessionId);
       setMessages(Array.isArray(msgs) ? msgs : []);
-    } catch {
+    } catch (err) {
       setMessages([]);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load messages',
+      );
     }
   };
 
@@ -278,14 +295,55 @@ export const ChatPage: React.FC = () => {
 
   const handleDeleteSession = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    setErrorMsg(null);
     try {
       await api.deleteSession(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
       if (activeSessionId === id) {
         setActiveSessionId(null);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to delete session',
+      );
+    }
+  };
+
+  const handleAgentChange = async (agentId: string) => {
+    setSelectedAgentId(agentId);
+    if (!activeSessionId) return;
+    setErrorMsg(null);
+    try {
+      const updated = await api.updateSession(activeSessionId, {
+        agent_id: agentId,
+        project_id: selectedProjectId || '',
+      });
+      setSessions((prev) =>
+        prev.map((s) => (s.id === activeSessionId ? { ...s, ...updated } : s)),
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to update session agent',
+      );
+    }
+  };
+
+  const handleProjectChange = async (projectId: string) => {
+    setSelectedProjectId(projectId);
+    if (!activeSessionId) return;
+    setErrorMsg(null);
+    try {
+      const updated = await api.updateSession(activeSessionId, {
+        agent_id: selectedAgentId || undefined,
+        project_id: projectId || '',
+      });
+      setSessions((prev) =>
+        prev.map((s) => (s.id === activeSessionId ? { ...s, ...updated } : s)),
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to update session project',
+      );
     }
   };
 
@@ -574,6 +632,7 @@ export const ChatPage: React.FC = () => {
     setAttachedImages([]);
     setStreaming(true);
     setLiveState({ content: '', toolCalls: [], approvals: [] });
+    setReplyMeta({ sessionId });
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -587,16 +646,28 @@ export const ChatPage: React.FC = () => {
         },
         (ev) => {
           const d = ev.data ?? {};
-          if (ev.event === 'delta') {
+          if (ev.event === 'meta') {
+            setReplyMeta((prev) => ({
+              ...(prev ?? { sessionId: sessionId! }),
+              sessionId: sessionId!,
+              recalledCount:
+                typeof d.recalled_count === 'number'
+                  ? d.recalled_count
+                  : prev?.recalledCount,
+              provider: d.provider ? String(d.provider) : prev?.provider,
+              model: d.model ? String(d.model) : prev?.model,
+            }));
+          } else if (ev.event === 'delta') {
             const chunk = String(d.text ?? d.delta ?? d.content ?? '');
             setLiveState((prev) =>
               prev ? { ...prev, content: prev.content + chunk } : prev,
             );
           } else if (ev.event === 'tool_start') {
+            const rawId = d.tool_call_id || d.id;
             const tc: ToolCallItem = {
-              id: d.id ? String(d.id) : undefined,
-              name: String(d.tool_name ?? d.name ?? 'tool'),
-              arguments: d.params ?? d.arguments ?? d.input,
+              id: rawId ? String(rawId) : undefined,
+              name: String(d.name ?? d.tool_name ?? 'tool'),
+              arguments: d.arguments ?? d.params ?? d.input,
               status: 'running',
             };
             setLiveState((prev) =>
@@ -605,8 +676,11 @@ export const ChatPage: React.FC = () => {
                 : prev,
             );
           } else if (ev.event === 'tool_result') {
-            const name = String(d.tool_name ?? d.name ?? '');
-            const id = d.id ? String(d.id) : undefined;
+            const name = String(d.name ?? d.tool_name ?? '');
+            const rawId = d.tool_call_id || d.id;
+            const id = rawId ? String(rawId) : undefined;
+            const isErr = Boolean(d.is_error);
+            const output = d.output ?? d.result;
             setLiveState((prev) => {
               if (!prev) return prev;
               const nextCalls = [...prev.toolCalls];
@@ -616,21 +690,31 @@ export const ChatPage: React.FC = () => {
                   (t.name === name && t.status === 'running'),
               );
               const updated: ToolCallItem = {
-                ...(idx >= 0 ? nextCalls[idx] : { name }),
-                result: d.result ?? d.output,
-                error: d.error ? String(d.error) : undefined,
-                status: d.error ? 'error' : 'done',
+                ...(idx >= 0 ? nextCalls[idx] : { id, name }),
+                result: isErr ? undefined : output,
+                error: isErr
+                  ? typeof output === 'string'
+                    ? output
+                    : JSON.stringify(output ?? 'Tool error')
+                  : undefined,
+                status: isErr ? 'error' : 'done',
               };
               if (idx >= 0) nextCalls[idx] = updated;
               else nextCalls.push(updated);
               return { ...prev, toolCalls: nextCalls };
             });
           } else if (ev.event === 'approval_required') {
+            const appr = (
+              d.approval && typeof d.approval === 'object' ? d.approval : d
+            ) as Record<string, unknown>;
             const approval: InlineApproval = {
-              id: String(d.approval_id ?? d.id ?? ''),
-              tool_name: String(d.tool_name ?? d.name ?? 'tool'),
-              params: d.params ?? d.params_json ?? {},
-              reason: d.reason ? String(d.reason) : undefined,
+              id: String(appr.id ?? d.approval_id ?? ''),
+              tool_name: String(appr.tool_name ?? d.tool_name ?? 'tool'),
+              params: appr.params_json ?? d.params_json ?? d.params ?? {},
+              reason:
+                (appr.reason ?? d.reason)
+                  ? String(appr.reason ?? d.reason)
+                  : undefined,
               status: 'pending',
             };
             setLiveState((prev) =>
@@ -642,7 +726,34 @@ export const ChatPage: React.FC = () => {
           } else if (ev.event === 'error') {
             setErrorMsg(String(d.error ?? d.message ?? 'Stream error'));
           } else if (ev.event === 'done') {
-            loadMessages(sessionId!);
+            const timings =
+              d.timings && typeof d.timings === 'object'
+                ? (d.timings as Record<string, unknown>)
+                : undefined;
+            const usage =
+              d.usage && typeof d.usage === 'object'
+                ? (d.usage as Record<string, unknown>)
+                : undefined;
+            setReplyMeta((prev) => ({
+              ...(prev ?? { sessionId: sessionId! }),
+              sessionId: sessionId!,
+              memoryMs:
+                typeof timings?.memory_ms === 'number'
+                  ? timings.memory_ms
+                  : prev?.memoryMs,
+              ttftMs:
+                typeof timings?.ttft_ms === 'number'
+                  ? timings.ttft_ms
+                  : prev?.ttftMs,
+              totalMs:
+                typeof timings?.total_ms === 'number'
+                  ? timings.total_ms
+                  : prev?.totalMs,
+              totalTokens:
+                typeof usage?.total_tokens === 'number'
+                  ? usage.total_tokens
+                  : prev?.totalTokens,
+            }));
             loadSessions();
           }
         },
@@ -657,7 +768,7 @@ export const ChatPage: React.FC = () => {
       setLiveState(null);
       abortRef.current = null;
       if (sessionId) {
-        loadMessages(sessionId);
+        await loadMessages(sessionId);
       }
     }
   };
@@ -685,6 +796,9 @@ export const ChatPage: React.FC = () => {
           : prev,
       );
       refreshCounts();
+      if (activeSessionId) {
+        await loadMessages(activeSessionId);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Approval failed');
     }
@@ -783,7 +897,7 @@ export const ChatPage: React.FC = () => {
           <div className="flex items-center gap-2 min-w-0">
             <select
               value={selectedAgentId}
-              onChange={(e) => setSelectedAgentId(e.target.value)}
+              onChange={(e) => handleAgentChange(e.target.value)}
               className="rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none transition-colors cursor-pointer"
             >
               {agents.length === 0 && <option value="">No agents</option>}
@@ -796,7 +910,7 @@ export const ChatPage: React.FC = () => {
 
             <select
               value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
+              onChange={(e) => handleProjectChange(e.target.value)}
               className="rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-300 focus:outline-none transition-colors cursor-pointer"
             >
               <option value="">No Project Scope</option>
@@ -872,6 +986,44 @@ export const ChatPage: React.FC = () => {
                 forking={forkingId === m.id}
               />
             ))}
+
+            {!streaming &&
+              replyMeta &&
+              replyMeta.sessionId === activeSessionId &&
+              messages.length > 0 &&
+              messages[messages.length - 1]?.role === 'assistant' && (() => {
+                const parts: string[] = [];
+                if (replyMeta.memoryMs !== undefined) {
+                  parts.push(`${replyMeta.memoryMs}ms mem`);
+                }
+                if (replyMeta.ttftMs !== undefined) {
+                  parts.push(`${replyMeta.ttftMs}ms ttft`);
+                }
+                if (replyMeta.totalMs !== undefined) {
+                  parts.push(`${replyMeta.totalMs}ms total`);
+                }
+                if (replyMeta.recalledCount !== undefined) {
+                  parts.push(
+                    `${replyMeta.recalledCount} ${replyMeta.recalledCount === 1 ? 'memory' : 'memories'}`,
+                  );
+                }
+                if (replyMeta.totalTokens !== undefined && replyMeta.totalTokens > 0) {
+                  parts.push(`${replyMeta.totalTokens} tok`);
+                }
+                if (replyMeta.model) {
+                  parts.push(
+                    replyMeta.provider
+                      ? `${replyMeta.provider}/${replyMeta.model}`
+                      : replyMeta.model,
+                  );
+                }
+                if (parts.length === 0) return null;
+                return (
+                  <div className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 -mt-3 select-none">
+                    {parts.join(' · ')}
+                  </div>
+                );
+              })()}
 
             {liveState && (
               <div className="space-y-3">

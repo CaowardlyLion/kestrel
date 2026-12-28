@@ -53,10 +53,11 @@ func (r *serverPromptRunner) RunPrompt(ctx context.Context, agentID, prompt stri
 		}
 	}
 
-	var providerName, model, sysPrompt string
+	var resolvedAgentID, providerName, model, sysPrompt string
 	var temp float64
 	var maxTokens int
 	if ag != nil {
+		resolvedAgentID = ag.ID
 		providerName = ag.Provider
 		model = ag.Model
 		sysPrompt = ag.SystemPrompt
@@ -69,6 +70,7 @@ func (r *serverPromptRunner) RunPrompt(ctx context.Context, agentID, prompt stri
 		return "", fmt.Errorf("get provider %q: %w", providerName, err)
 	}
 
+	start := time.Now()
 	resp, err := prov.StreamChat(ctx, llm.ChatRequest{
 		Model:        model,
 		SystemPrompt: sysPrompt,
@@ -78,8 +80,15 @@ func (r *serverPromptRunner) RunPrompt(ctx context.Context, agentID, prompt stri
 		Temperature: temp,
 		MaxTokens:   maxTokens,
 	}, nil)
+	durMs := time.Since(start).Milliseconds()
 	if err != nil {
 		return "", err
+	}
+	if r.store != nil && r.store.DB() != nil {
+		_ = agent.NewEngine(r.store, r.router, nil, nil).RecordUsage(
+			ctx, "", "", resolvedAgentID, providerName, model,
+			resp.Usage.PromptTokens, resp.Usage.CompletionTokens, durMs,
+		)
 	}
 	return resp.Content, nil
 }
@@ -561,18 +570,12 @@ func (s *Server) handleCreateWorkflow(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	res, err := s.store.DB().ExecContext(r.Context(), `DELETE FROM workflows WHERE id = ?`, id)
-	if err != nil {
+	if err := s.workflows.Delete(r.Context(), id); err != nil {
+		if errors.Is(err, db.ErrNotFound) || strings.Contains(strings.ToLower(err.Error()), "not found") {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if affected == 0 {
-		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

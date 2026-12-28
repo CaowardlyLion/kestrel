@@ -25,6 +25,21 @@ func BuildSystemPrompt(
 	isLocal bool,
 	query string,
 ) (string, []memory.RecallResult, error) {
+	return BuildSystemPromptWithHistory(ctx, store, mem, ag, projectID, taskID, isLocal, query, nil)
+}
+
+// BuildSystemPromptWithHistory constructs the agent system prompt with optional
+// conversation history passed to memory recall for follow-up query rewriting.
+func BuildSystemPromptWithHistory(
+	ctx context.Context,
+	store *db.Store,
+	mem *memory.Engine,
+	ag *db.Agent,
+	projectID, taskID string,
+	isLocal bool,
+	query string,
+	history []string,
+) (string, []memory.RecallResult, error) {
 	var b strings.Builder
 
 	// 1. Core safety & workspace rules (stable prefix).
@@ -106,6 +121,7 @@ func BuildSystemPrompt(
 		var err error
 		recalled, err = mem.Recall(ctx, memory.RecallRequest{
 			Query:        query,
+			History:      history,
 			ProjectID:    projectID,
 			TaskID:       taskID,
 			IsLocalModel: isLocal,
