@@ -28,7 +28,7 @@ const DEFAULT_TOOLS = [
   'task_create',
 ];
 
-const PROVIDERS = ['ollama', 'anthropic', 'openai', 'gemini', 'cli'];
+const PROVIDERS = ['omlx', 'ollama', 'anthropic', 'openai', 'gemini', 'cli:claude', 'cli:codex', 'cli:agy'];
 
 export const AgentsPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);

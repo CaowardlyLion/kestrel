@@ -19,6 +19,7 @@ var secretSettingKeys = map[string]bool{
 	"anthropic_api_key": true,
 	"openai_api_key":    true,
 	"gemini_api_key":    true,
+	"omlx_api_key":      true,
 }
 
 var internalAuthSettingKeys = map[string]bool{
@@ -233,6 +234,12 @@ func (s *Server) buildSettingsMap(ctx context.Context) (map[string]any, error) {
 		if s.cfg.EmbedModel != "" {
 			out["embedding_model"] = s.cfg.EmbedModel
 		}
+		if s.cfg.OMLXURL != "" {
+			out["omlx_url"] = s.cfg.OMLXURL
+		}
+		if s.cfg.OMLXAPIKey != "" {
+			out["omlx_api_key"] = maskedSecret
+		}
 		if s.cfg.AnthropicAPIKey != "" {
 			out["anthropic_api_key"] = maskedSecret
 		}
@@ -257,12 +264,14 @@ func (s *Server) syncRouterKeys(ctx context.Context) {
 	if s.router == nil {
 		return
 	}
-	var anth, oai, gem, ollamaURL string
+	var anth, oai, gem, ollamaURL, omlxURL, omlxKey string
 	if s.cfg != nil {
 		anth = s.cfg.AnthropicAPIKey
 		oai = s.cfg.OpenAIAPIKey
 		gem = s.cfg.GeminiAPIKey
 		ollamaURL = s.cfg.OllamaURL
+		omlxURL = s.cfg.OMLXURL
+		omlxKey = s.cfg.OMLXAPIKey
 	}
 	if st, err := s.store.GetSetting(ctx, "anthropic_api_key"); err == nil && st.Value != "" {
 		anth = st.Value
@@ -276,7 +285,16 @@ func (s *Server) syncRouterKeys(ctx context.Context) {
 	if st, err := s.store.GetSetting(ctx, "ollama_url"); err == nil && st.Value != "" {
 		ollamaURL = st.Value
 	}
+	if st, err := s.store.GetSetting(ctx, "omlx_url"); err == nil {
+		if strings.TrimSpace(st.Value) != "" {
+			omlxURL = strings.TrimSpace(st.Value)
+		}
+	}
+	if st, err := s.store.GetSetting(ctx, "omlx_api_key"); err == nil && st.Value != "" {
+		omlxKey = st.Value
+	}
 	s.router.UpdateKeys(anth, oai, gem, ollamaURL)
+	s.router.SetOMLX(omlxURL, omlxKey)
 }
 
 func setSessionCookie(w http.ResponseWriter, token string) {

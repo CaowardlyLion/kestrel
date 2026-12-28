@@ -145,6 +145,37 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-2 gap-4 pt-2">
             <div>
               <label className="block text-xs font-medium text-zinc-500 mb-1">
+                oMLX URL (OpenAI-compatible)
+              </label>
+              <input
+                value={String(settings.omlx_url || '')}
+                onChange={(e) =>
+                  setSettings({ ...settings, omlx_url: e.target.value })
+                }
+                placeholder="http://172.16.8.80:8000/v1"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-500 mb-1">
+                oMLX API Key
+              </label>
+              <input
+                type="password"
+                value={String(settings.omlx_api_key || '')}
+                onChange={(e) =>
+                  setSettings({ ...settings, omlx_api_key: e.target.value })
+                }
+                placeholder="omlx"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 pt-2">
+            <div>
+              <label className="block text-xs font-medium text-zinc-500 mb-1">
                 Ollama URL
               </label>
               <input

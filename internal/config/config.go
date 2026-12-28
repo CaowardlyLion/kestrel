@@ -35,6 +35,8 @@ type Config struct {
 	NoAuth            bool
 	OllamaURL         string
 	EmbedModel        string
+	OMLXURL           string
+	OMLXAPIKey        string
 	AnthropicAPIKey   string
 	OpenAIAPIKey      string
 	GeminiAPIKey      string
@@ -55,6 +57,8 @@ func Load() (*Config, error) {
 		DataDir:           envOrDefault("KESTREL_DATA_DIR", DefaultDataDir),
 		OllamaURL:         envOrDefault("OLLAMA_URL", DefaultOllamaURL),
 		EmbedModel:        envOrDefault("KESTREL_EMBED_MODEL", DefaultEmbedModel),
+		OMLXURL:           strings.TrimSpace(os.Getenv("KESTREL_OMLX_URL")),
+		OMLXAPIKey:        strings.TrimSpace(os.Getenv("KESTREL_OMLX_API_KEY")),
 		AnthropicAPIKey:   os.Getenv("ANTHROPIC_API_KEY"),
 		OpenAIAPIKey:      os.Getenv("OPENAI_API_KEY"),
 		GeminiAPIKey:      os.Getenv("GEMINI_API_KEY"),

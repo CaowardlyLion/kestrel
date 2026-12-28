@@ -25,11 +25,20 @@ type OpenAIProvider struct {
 // NewOpenAIProvider creates an OpenAIProvider. If baseURL is empty, it defaults
 // to https://api.openai.com/v1. Set local=true for local OpenAI-compatible servers.
 func NewOpenAIProvider(apiKey, baseURL string, local bool) *OpenAIProvider {
+	return NewNamedOpenAIProvider("openai", apiKey, baseURL, local)
+}
+
+// NewNamedOpenAIProvider creates an OpenAI-compatible provider with a custom router name
+// (e.g. "omlx", "lmstudio").
+func NewNamedOpenAIProvider(name, apiKey, baseURL string, local bool) *OpenAIProvider {
+	if strings.TrimSpace(name) == "" {
+		name = "openai"
+	}
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultOpenAIURL
 	}
 	return &OpenAIProvider{
-		name:    "openai",
+		name:    name,
 		apiKey:  apiKey,
 		baseURL: strings.TrimRight(baseURL, "/"),
 		local:   local,

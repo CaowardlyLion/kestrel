@@ -105,9 +105,14 @@ func runServe(args []string) error {
 	gemKey := getSettingOrDefault(ctx, store, "gemini_api_key", cfg.GeminiAPIKey)
 	ollamaURL := getSettingOrDefault(ctx, store, "ollama_url", cfg.OllamaURL)
 	embedModel := getSettingOrDefault(ctx, store, "embedding_model", cfg.EmbedModel)
+	omlxURL := getSettingOrDefault(ctx, store, "omlx_url", cfg.OMLXURL)
+	omlxKey := getSettingOrDefault(ctx, store, "omlx_api_key", cfg.OMLXAPIKey)
 
 	authSvc := auth.New(store)
 	router := llm.NewRouter(anthKey, oaiKey, gemKey, ollamaURL)
+	if omlxURL != "" {
+		router.SetOMLX(omlxURL, omlxKey)
+	}
 	embedder := llm.NewOllamaProvider(ollamaURL, embedModel)
 
 	memEng, err := memory.NewEngine(store, embedder)
@@ -266,6 +271,10 @@ func runDoctor(args []string) error {
 	fmt.Printf("%-26s %s\n", "SQLite Database:", dbStatus)
 	fmt.Printf("%-26s %s\n", "Ollama ("+cfg.OllamaURL+"):", ollamaStatus)
 	fmt.Printf("%-26s %s\n", "Embed Model ("+cfg.EmbedModel+"):", embedStatus)
+	if cfg.OMLXURL != "" {
+		omlxStatus := checkOMLXDoctor(ctx, cfg.OMLXURL, cfg.OMLXAPIKey)
+		fmt.Printf("%-26s %s\n", "oMLX ("+cfg.OMLXURL+"):", omlxStatus)
+	}
 	fmt.Printf("%-26s %s\n", "Docker Sandbox:", dockerStatus)
 	for _, bin := range []string{"claude", "codex", "agy"} {
 		status := "NOT FOUND"
@@ -309,6 +318,15 @@ func checkOllamaDoctor(ctx context.Context, ollamaURL, embedModel string) (strin
 		}
 	}
 	return "OK", "MISSING (run: ollama pull " + embedModel + ")"
+}
+
+func checkOMLXDoctor(ctx context.Context, omlxURL, apiKey string) string {
+	p := llm.NewNamedOpenAIProvider("omlx", apiKey, llm.NormalizeOpenAIBaseURL(omlxURL), true)
+	models, err := p.ListModels(ctx)
+	if err != nil {
+		return fmt.Sprintf("UNAVAILABLE (%v)", err)
+	}
+	return fmt.Sprintf("OK (%d models)", len(models))
 }
 
 func getSettingOrDefault(ctx context.Context, store *db.Store, key, fallback string) string {

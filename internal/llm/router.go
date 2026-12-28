@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -12,13 +13,14 @@ type Router struct {
 	providers map[string]Provider
 
 	ollama    *OllamaProvider
+	omlx      *OpenAIProvider
 	openai    *OpenAIProvider
 	anthropic *AnthropicProvider
 	gemini    *GeminiProvider
 }
 
 // NewRouter initializes a Router with the standard providers:
-// ollama, openai, anthropic, gemini, cli:claude, cli:codex, and cli:agy.
+// ollama, omlx, openai, anthropic, gemini, cli:claude, cli:codex, and cli:agy.
 func NewRouter(anthropicKey, openaiKey, geminiKey, ollamaURL string) *Router {
 	ollama := NewOllamaProvider(ollamaURL, "")
 	openai := NewOpenAIProvider(openaiKey, "", false)
@@ -42,6 +44,38 @@ func NewRouter(anthropicKey, openaiKey, geminiKey, ollamaURL string) *Router {
 		anthropic: anthropic,
 		gemini:    gemini,
 	}
+}
+
+// SetOMLX configures or updates the local OpenAI-compatible oMLX provider.
+// If baseURL is empty, the omlx provider is unregistered.
+func (r *Router) SetOMLX(baseURL, apiKey string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	normalized := NormalizeOpenAIBaseURL(baseURL)
+	if normalized == "" {
+		delete(r.providers, "omlx")
+		r.omlx = nil
+		return
+	}
+	if r.omlx == nil {
+		r.omlx = NewNamedOpenAIProvider("omlx", apiKey, normalized, true)
+		r.providers["omlx"] = r.omlx
+		return
+	}
+	r.omlx.SetBaseURL(normalized)
+	r.omlx.SetAPIKey(apiKey)
+}
+
+// NormalizeOpenAIBaseURL trims trailing slashes and appends /v1 when missing.
+func NormalizeOpenAIBaseURL(raw string) string {
+	u := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if u == "" {
+		return ""
+	}
+	if !strings.HasSuffix(u, "/v1") {
+		u += "/v1"
+	}
+	return u
 }
 
 // Register adds or replaces a provider in the router under p.Name().
