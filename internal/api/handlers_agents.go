@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -235,4 +236,155 @@ func (s *Server) handleListProviderModels(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"providers": providers,
 	})
+}
+
+type exportedAgent struct {
+	Name         string  `json:"name"`
+	Role         string  `json:"role"`
+	Description  string  `json:"description"`
+	Personality  string  `json:"personality"`
+	SystemPrompt string  `json:"system_prompt"`
+	Provider     string  `json:"provider"`
+	Model        string  `json:"model"`
+	Temperature  float64 `json:"temperature"`
+	MaxTokens    int     `json:"max_tokens"`
+}
+
+type exportedAgentSkill struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Body        string `json:"body"`
+}
+
+type agentExportBundle struct {
+	SchemaVersion int                  `json:"schema_version"`
+	Agent         exportedAgent        `json:"agent"`
+	Skills        []exportedAgentSkill `json:"skills"`
+}
+
+func (s *Server) handleExportAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ag, err := s.store.GetAgent(r.Context(), id)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+
+	skills, err := s.store.ListAgentSkills(r.Context(), id)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+
+	outSkills := make([]exportedAgentSkill, 0, len(skills))
+	for _, sk := range skills {
+		outSkills = append(outSkills, exportedAgentSkill{
+			Name:        sk.Name,
+			Description: sk.Description,
+			Body:        sk.Body,
+		})
+	}
+
+	bundle := agentExportBundle{
+		SchemaVersion: 1,
+		Agent: exportedAgent{
+			Name:         ag.Name,
+			Role:         ag.Role,
+			Description:  ag.Description,
+			Personality:  ag.Personality,
+			SystemPrompt: ag.SystemPrompt,
+			Provider:     ag.Provider,
+			Model:        ag.Model,
+			Temperature:  ag.Temperature,
+			MaxTokens:    ag.MaxTokens,
+		},
+		Skills: outSkills,
+	}
+	writeJSON(w, http.StatusOK, bundle)
+}
+
+func (s *Server) handleImportAgent(w http.ResponseWriter, r *http.Request) {
+	var bundle agentExportBundle
+	if err := decodeJSON(r, &bundle); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if bundle.SchemaVersion != 0 && bundle.SchemaVersion != 1 {
+		writeError(w, http.StatusBadRequest, "unsupported schema_version")
+		return
+	}
+	baseName := strings.TrimSpace(bundle.Agent.Name)
+	if baseName == "" {
+		writeError(w, http.StatusBadRequest, "agent.name is required")
+		return
+	}
+
+	existingAgents, err := s.store.ListAgents(r.Context())
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	taken := make(map[string]struct{}, len(existingAgents))
+	for _, a := range existingAgents {
+		taken[a.Name] = struct{}{}
+	}
+	finalName := uniqueImportedAgentName(baseName, taken)
+
+	ag := db.Agent{
+		Name:         finalName,
+		Role:         bundle.Agent.Role,
+		Description:  bundle.Agent.Description,
+		Personality:  bundle.Agent.Personality,
+		SystemPrompt: bundle.Agent.SystemPrompt,
+		Provider:     bundle.Agent.Provider,
+		Model:        bundle.Agent.Model,
+		Temperature:  bundle.Agent.Temperature,
+		MaxTokens:    bundle.Agent.MaxTokens,
+	}
+	if err := s.store.CreateAgent(r.Context(), &ag); err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+
+	importedSkills := 0
+	for _, sk := range bundle.Skills {
+		name := strings.TrimSpace(sk.Name)
+		if name == "" {
+			continue
+		}
+		skill := db.AgentSkill{
+			AgentID:     ag.ID,
+			Name:        name,
+			Description: sk.Description,
+			Body:        sk.Body,
+			ContentHash: sha256Hex(sk.Body),
+		}
+		if err := s.store.UpsertAgentSkill(r.Context(), &skill); err != nil {
+			handleStoreErr(w, err)
+			return
+		}
+		importedSkills++
+	}
+
+	s.logAudit(r.Context(), "agent", "import", ag.ID, map[string]any{
+		"name":         ag.Name,
+		"skills_count": importedSkills,
+	})
+	writeJSON(w, http.StatusCreated, &ag)
+}
+
+func uniqueImportedAgentName(base string, taken map[string]struct{}) string {
+	if _, exists := taken[base]; !exists {
+		return base
+	}
+	candidate := base + " (imported)"
+	if _, exists := taken[candidate]; !exists {
+		return candidate
+	}
+	for i := 2; ; i++ {
+		candidate = fmt.Sprintf("%s (imported %d)", base, i)
+		if _, exists := taken[candidate]; !exists {
+			return candidate
+		}
+	}
 }

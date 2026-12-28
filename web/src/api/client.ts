@@ -1,5 +1,6 @@
 import type {
   Agent,
+  AgentExportBundle,
   AgentHandoff,
   AgentSkill,
   AgentToolGrant,
@@ -28,7 +29,10 @@ import type {
   PinnedFact,
   Project,
   ProjectDocItem,
+  ProjectFileResponse,
+  ProjectGitDiffResponse,
   ProjectSummary,
+  ProjectTreeResponse,
   ProviderModelsResponse,
   SSEEvent,
   ScannedSkill,
@@ -251,6 +255,13 @@ export const api = {
     }),
   deleteAgent: (id: string) =>
     apiFetch<void>(`/api/agents/${id}`, { method: 'DELETE' }),
+  exportAgent: (id: string) =>
+    apiFetch<AgentExportBundle>(`/api/agents/${id}/export`),
+  importAgent: (bundle: AgentExportBundle) =>
+    apiFetch<Agent>('/api/agents/import', {
+      method: 'POST',
+      body: JSON.stringify(bundle),
+    }),
   getAgentGrants: (id: string) =>
     apiFetch<AgentToolGrant[]>(`/api/agents/${id}/grants`),
   updateAgentGrants: (id: string, grants: AgentToolGrant[]) =>
@@ -346,6 +357,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  getProjectTree: (id: string, path?: string) =>
+    apiFetch<ProjectTreeResponse>(
+      `/api/projects/${id}/tree${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+    ),
+  getProjectFile: (id: string, path: string) =>
+    apiFetch<ProjectFileResponse>(
+      `/api/projects/${id}/file?path=${encodeURIComponent(path)}`,
+    ),
+  getProjectGitDiff: (id: string) =>
+    apiFetch<ProjectGitDiffResponse>(`/api/projects/${id}/git-diff`),
 
   // Chat
   listSessions: () => apiFetch<ChatSession[]>('/api/sessions'),

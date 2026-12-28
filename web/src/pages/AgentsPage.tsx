@@ -10,10 +10,12 @@ import {
   RefreshCw,
   FolderSearch,
   Download,
+  Upload,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   Agent,
+  AgentExportBundle,
   AgentSkill,
   AgentToolGrant,
   ScannedSkill,
@@ -24,7 +26,11 @@ import { useAppStore } from '../stores/appStore';
 const TOOL_GROUPS: { label: string; tools: string[] }[] = [
   {
     label: 'Files',
-    tools: ['file_read', 'file_write', 'file_list', 'file_search'],
+    tools: ['file_read', 'file_write', 'file_patch', 'file_list', 'file_search'],
+  },
+  {
+    label: 'Git',
+    tools: ['git_status', 'git_diff', 'git_log'],
   },
   {
     label: 'Shell & Web',
@@ -110,6 +116,7 @@ export const AgentsPage: React.FC = () => {
   // Grants state
   const [grants, setGrants] = useState<AgentToolGrant[]>([]);
   const [customTool, setCustomTool] = useState('');
+  const importInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const fetchProviderModels = async () => {
     setRefreshingModels(true);
@@ -324,6 +331,51 @@ export const AgentsPage: React.FC = () => {
     setCustomTool('');
   };
 
+  const handleExportAgent = async () => {
+    if (!selectedId) return;
+    setStatusMsg(null);
+    try {
+      const bundle = await api.exportAgent(selectedId);
+      const rawName = String(bundle.agent?.name || form.name || 'agent')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, '-');
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${rawName || 'agent'}.kestrel-agent.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatusMsg('Agent exported.');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Export failed');
+    }
+  };
+
+  const handleImportAgentFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setStatusMsg(null);
+    try {
+      const text = await file.text();
+      const bundle = JSON.parse(text) as AgentExportBundle;
+      const created = await api.importAgent(bundle);
+      await refreshGlobalData();
+      if (created?.id) setSelectedId(created.id);
+      setStatusMsg(`Imported agent "${created.name}".`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Import failed');
+    }
+  };
+
   const currentProvider = form.provider || 'ollama';
   const providerOptions = Array.from(
     new Set([
@@ -405,13 +457,28 @@ export const AgentsPage: React.FC = () => {
 
       {/* Right Editor */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImportAgentFile}
+          className="hidden"
+        />
         {!selectedId ? (
-          <div className="h-full flex items-center justify-center text-xs text-zinc-500">
-            Select or create an agent.
+          <div className="h-full flex flex-col items-center justify-center gap-3 text-xs text-zinc-500">
+            <span>Select or create an agent.</span>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-all duration-150 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import
+            </button>
           </div>
         ) : (
           <>
-            <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between">
+            <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between gap-3">
               <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1">
                 <button
                   onClick={() => setTab('profile')}
@@ -448,9 +515,27 @@ export const AgentsPage: React.FC = () => {
                 </button>
               </div>
 
-              {statusMsg && (
-                <span className="text-xs text-emerald-500">{statusMsg}</span>
-              )}
+              <div className="flex items-center gap-2">
+                {statusMsg && (
+                  <span className="text-xs text-emerald-500">{statusMsg}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleExportAgent}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import
+                </button>
+              </div>
             </header>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-6">

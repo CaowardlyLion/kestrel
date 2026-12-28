@@ -663,10 +663,10 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO tasks (
-			id, code, project_id, agent_id, title, description,
+			id, code, project_id, agent_id, parent_task_id, title, description,
 			status, priority, cron_expr, cron_enabled, last_run_id, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, t.ID, t.Code, nullIfEmpty(t.ProjectID), nullIfEmpty(t.AgentID), t.Title, t.Description,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, t.ID, t.Code, nullIfEmpty(t.ProjectID), nullIfEmpty(t.AgentID), t.ParentTaskID, t.Title, t.Description,
 		t.Status, t.Priority, t.CronExpr, boolToInt(t.CronEnabled), t.LastRunID, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return err
@@ -676,7 +676,7 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 
 func (s *Store) GetTask(ctx context.Context, id string) (*Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx, `
-		SELECT id, code, project_id, agent_id, title, description,
+		SELECT id, code, project_id, agent_id, parent_task_id, title, description,
 			status, priority, cron_expr, cron_enabled, last_run_id, created_at, updated_at
 		FROM tasks WHERE id = ?
 	`, id))
@@ -694,7 +694,7 @@ func (s *Store) ListTasks(ctx context.Context, projectID, status string) ([]Task
 		args = append(args, status)
 	}
 	query := `
-		SELECT id, code, project_id, agent_id, title, description,
+		SELECT id, code, project_id, agent_id, parent_task_id, title, description,
 			status, priority, cron_expr, cron_enabled, last_run_id, created_at, updated_at
 		FROM tasks`
 	if len(conds) > 0 {
@@ -723,10 +723,10 @@ func (s *Store) UpdateTask(ctx context.Context, t *Task) error {
 	t.UpdatedAt = nowRFC3339()
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE tasks
-		SET project_id = ?, agent_id = ?, title = ?, description = ?,
+		SET project_id = ?, agent_id = ?, parent_task_id = ?, title = ?, description = ?,
 			status = ?, priority = ?, cron_expr = ?, cron_enabled = ?, last_run_id = ?, updated_at = ?
 		WHERE id = ?
-	`, nullIfEmpty(t.ProjectID), nullIfEmpty(t.AgentID), t.Title, t.Description,
+	`, nullIfEmpty(t.ProjectID), nullIfEmpty(t.AgentID), t.ParentTaskID, t.Title, t.Description,
 		t.Status, t.Priority, t.CronExpr, boolToInt(t.CronEnabled), t.LastRunID, t.UpdatedAt, t.ID)
 	if err != nil {
 		return err
@@ -747,7 +747,7 @@ func scanTask(rs rowScanner) (*Task, error) {
 	var projID, agentID sql.NullString
 	var cronInt int
 	err := rs.Scan(
-		&t.ID, &t.Code, &projID, &agentID, &t.Title, &t.Description,
+		&t.ID, &t.Code, &projID, &agentID, &t.ParentTaskID, &t.Title, &t.Description,
 		&t.Status, &t.Priority, &t.CronExpr, &cronInt, &t.LastRunID, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {

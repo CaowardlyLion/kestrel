@@ -349,15 +349,32 @@ export const BoardPage: React.FC = () => {
                   <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                     {colTasks.map((task) => {
                       const agent = agents.find((a) => a.id === task.agent_id);
+                      const parentTask = task.parent_task_id
+                        ? tasks.find((t) => t.id === task.parent_task_id)
+                        : undefined;
                       return (
                         <div
                           key={task.id}
                           className="p-3.5 space-y-2 transition-all duration-150 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-mono text-zinc-400">
-                              {task.code}
-                            </span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                {task.code}
+                              </span>
+                              {task.parent_task_id && (
+                                <span
+                                  title={
+                                    parentTask
+                                      ? `Parent: ${parentTask.code} — ${parentTask.title}`
+                                      : `Parent: ${task.parent_task_id}`
+                                  }
+                                  className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500 dark:text-zinc-400 truncate"
+                                >
+                                  ↳ {parentTask?.code || task.parent_task_id.slice(0, 8)}
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-1">
                               {Boolean(task.cron_enabled) && task.cron_expr && (
                                 <span

@@ -83,19 +83,20 @@ type ChatMessage struct {
 
 // Task represents a row in the tasks table.
 type Task struct {
-	ID          string `json:"id"`
-	Code        string `json:"code"`
-	ProjectID   string `json:"project_id,omitempty"`
-	AgentID     string `json:"agent_id,omitempty"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Status      string `json:"status"`
-	Priority    int    `json:"priority"`
-	CronExpr    string `json:"cron_expr,omitempty"`
-	CronEnabled bool   `json:"cron_enabled"`
-	LastRunID   string `json:"last_run_id,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID           string `json:"id"`
+	Code         string `json:"code"`
+	ProjectID    string `json:"project_id,omitempty"`
+	AgentID      string `json:"agent_id,omitempty"`
+	ParentTaskID string `json:"parent_task_id,omitempty"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`
+	Priority     int    `json:"priority"`
+	CronExpr     string `json:"cron_expr,omitempty"`
+	CronEnabled  bool   `json:"cron_enabled"`
+	LastRunID    string `json:"last_run_id,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 // TaskRun represents a row in the task_runs table.

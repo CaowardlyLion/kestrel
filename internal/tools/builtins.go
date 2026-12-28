@@ -1006,12 +1006,13 @@ func (r *Registry) newDelegateToAgentTool() Tool {
 			}
 
 			task := &db.Task{
-				ProjectID:   execCtx.ProjectID,
-				AgentID:     args.AgentID,
-				Title:       args.Title,
-				Description: desc,
-				Status:      "todo",
-				Priority:    args.Priority,
+				ProjectID:    execCtx.ProjectID,
+				ParentTaskID: execCtx.TaskID,
+				AgentID:      args.AgentID,
+				Title:        args.Title,
+				Description:  desc,
+				Status:       "todo",
+				Priority:     args.Priority,
 			}
 			if err := r.store.CreateTask(ctx, task); err != nil {
 				return "", fmt.Errorf("create delegated task: %w", err)

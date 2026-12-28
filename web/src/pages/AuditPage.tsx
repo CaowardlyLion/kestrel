@@ -10,6 +10,8 @@ import {
   RefreshCw,
   Wrench,
   Loader2,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
@@ -19,11 +21,22 @@ import type {
   UsageBreakdownItem,
   UsageSummary,
   Workflow,
+  WorkflowEdge,
+  WorkflowNode,
   WorkflowRun,
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
 
 type AuditTab = 'audit' | 'usage' | 'mcp' | 'workflows';
+
+interface BuilderStep {
+  key: string;
+  kind: 'prompt' | 'condition' | 'delay';
+  agent_id: string;
+  prompt: string;
+  contains: string;
+  duration_ms: number;
+}
 
 export const AuditPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);
@@ -56,9 +69,19 @@ export const AuditPage: React.FC = () => {
   const [newWorkflow, setNewWorkflow] = useState({
     name: '',
     description: '',
-    agent_id: '',
-    prompt: '',
   });
+  const [builderSteps, setBuilderSteps] = useState<BuilderStep[]>([
+    {
+      key: 'init-1',
+      kind: 'prompt',
+      agent_id: '',
+      prompt: '',
+      contains: '',
+      duration_ms: 1000,
+    },
+  ]);
+  const [runPromptId, setRunPromptId] = useState<string | null>(null);
+  const [runInputJson, setRunInputJson] = useState('');
   const [runningWorkflowId, setRunningWorkflowId] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<WorkflowRun | null>(null);
 
@@ -70,10 +93,12 @@ export const AuditPage: React.FC = () => {
   }, [tab]);
 
   useEffect(() => {
-    if (!newWorkflow.agent_id && agents.length > 0) {
-      setNewWorkflow((prev) => ({ ...prev, agent_id: agents[0].id }));
+    if (agents.length > 0) {
+      setBuilderSteps((prev) =>
+        prev.map((s) => (s.agent_id ? s : { ...s, agent_id: agents[0].id })),
+      );
     }
-  }, [agents, newWorkflow.agent_id]);
+  }, [agents]);
 
   const loadAudit = async () => {
     setLoadingAudit(true);
@@ -168,32 +193,107 @@ export const AuditPage: React.FC = () => {
     }
   };
 
+  const addBuilderStep = () => {
+    setBuilderSteps((prev) => [
+      ...prev,
+      {
+        key: `step-${Date.now()}-${prev.length}`,
+        kind: 'prompt',
+        agent_id: agents[0]?.id || '',
+        prompt: '',
+        contains: '',
+        duration_ms: 1000,
+      },
+    ]);
+  };
+
+  const removeBuilderStep = (idx: number) => {
+    setBuilderSteps((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+  };
+
+  const moveBuilderStep = (idx: number, dir: -1 | 1) => {
+    setBuilderSteps((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const updateBuilderStep = (idx: number, patch: Partial<BuilderStep>) => {
+    setBuilderSteps((prev) =>
+      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+    );
+  };
+
   const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newWorkflow.name.trim() || !newWorkflow.prompt.trim()) return;
+    if (!newWorkflow.name.trim() || builderSteps.length === 0) return;
     setErrorMsg(null);
+    const nodes: WorkflowNode[] = builderSteps.map((s, idx) => {
+      const id = `step-${idx + 1}`;
+      if (s.kind === 'condition') {
+        const prevId = idx > 0 ? `step-${idx}` : 'input';
+        const raw = s.contains.trim();
+        const expr =
+          raw.includes(' contains ') ||
+          raw.includes(' not_contains ') ||
+          raw.includes('==')
+            ? raw
+            : `{{${prevId}.output}} contains ${raw}`;
+        return {
+          id,
+          kind: 'condition',
+          name: `Step ${idx + 1}`,
+          expr,
+          config: { contains: raw },
+        };
+      }
+      if (s.kind === 'delay') {
+        const ms = Math.max(0, Number(s.duration_ms) || 0);
+        return {
+          id,
+          kind: 'delay',
+          name: `Step ${idx + 1}`,
+          delay_ms: ms,
+          config: { duration_ms: ms },
+        };
+      }
+      return {
+        id,
+        kind: 'prompt',
+        name: `Step ${idx + 1}`,
+        agent_id: s.agent_id || agents[0]?.id || '',
+        prompt: s.prompt.trim(),
+        config: { prompt: s.prompt.trim() },
+      };
+    });
+    const edges: WorkflowEdge[] = nodes.slice(0, -1).map((n, idx) => ({
+      from: n.id,
+      to: nodes[idx + 1].id,
+    }));
+
     try {
       await api.createWorkflow({
         name: newWorkflow.name.trim(),
         description: newWorkflow.description.trim(),
         enabled: true,
-        nodes: [
-          {
-            id: 'step-1',
-            kind: 'prompt',
-            name: 'Step 1',
-            agent_id: newWorkflow.agent_id || agents[0]?.id || '',
-            prompt: newWorkflow.prompt.trim(),
-          },
-        ],
-        edges: [],
+        nodes,
+        edges,
       });
-      setNewWorkflow({
-        name: '',
-        description: '',
-        agent_id: newWorkflow.agent_id || agents[0]?.id || '',
-        prompt: '',
-      });
+      setNewWorkflow({ name: '', description: '' });
+      setBuilderSteps([
+        {
+          key: `reset-${Date.now()}`,
+          kind: 'prompt',
+          agent_id: agents[0]?.id || '',
+          prompt: '',
+          contains: '',
+          duration_ms: 1000,
+        },
+      ]);
       await loadWorkflows();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to create workflow');
@@ -212,11 +312,28 @@ export const AuditPage: React.FC = () => {
 
   const handleRunWorkflow = async (id: string) => {
     if (runningWorkflowId) return;
+    let parsedInput: Record<string, unknown> | undefined;
+    const raw = runInputJson.trim();
+    if (raw) {
+      try {
+        const val = JSON.parse(raw);
+        if (!val || typeof val !== 'object' || Array.isArray(val)) {
+          setErrorMsg('Run input must be a JSON object.');
+          return;
+        }
+        parsedInput = val as Record<string, unknown>;
+      } catch {
+        setErrorMsg('Invalid JSON in workflow run input.');
+        return;
+      }
+    }
     setRunningWorkflowId(id);
     setErrorMsg(null);
     try {
-      const run = await api.runWorkflow(id);
+      const run = await api.runWorkflow(id, parsedInput);
       setLastRun(run);
+      setRunPromptId(null);
+      setRunInputJson('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Workflow run failed');
     } finally {
@@ -570,10 +687,16 @@ export const AuditPage: React.FC = () => {
           <div className="space-y-6 max-w-4xl">
             <form
               onSubmit={handleCreateWorkflow}
-              className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3"
+              className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-4"
             >
-              <h3 className="text-xs font-semibold">Create Workflow</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold">Workflow Builder</h3>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  {builderSteps.length}{' '}
+                  {builderSteps.length === 1 ? 'step' : 'steps'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   required
                   value={newWorkflow.name}
@@ -591,38 +714,140 @@ export const AuditPage: React.FC = () => {
                   placeholder="Description (optional)"
                   className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
-                <select
-                  value={newWorkflow.agent_id}
-                  onChange={(e) =>
-                    setNewWorkflow({ ...newWorkflow, agent_id: e.target.value })
-                  }
-                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
-                >
-                  {agents.length === 0 && <option value="">Default Agent</option>}
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
               </div>
-              <textarea
-                required
-                rows={3}
-                value={newWorkflow.prompt}
-                onChange={(e) =>
-                  setNewWorkflow({ ...newWorkflow, prompt: e.target.value })
-                }
-                placeholder="Initial prompt step…"
-                className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
-              />
-              <button
-                type="submit"
-                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Create Workflow
-              </button>
+
+              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-b border-black/[0.06] dark:border-white/[0.06]">
+                {builderSteps.map((step, idx) => (
+                  <div key={step.key} className="py-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.1] text-zinc-600 dark:text-zinc-300">
+                          step-{idx + 1}
+                        </span>
+                        <select
+                          value={step.kind}
+                          onChange={(e) =>
+                            updateBuilderStep(idx, {
+                              kind: e.target.value as BuilderStep['kind'],
+                            })
+                          }
+                          className="h-7 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2 text-xs focus:outline-none"
+                        >
+                          <option value="prompt">Prompt</option>
+                          <option value="condition">Condition</option>
+                          <option value="delay">Delay</option>
+                        </select>
+                        {step.kind === 'prompt' && (
+                          <select
+                            value={step.agent_id}
+                            onChange={(e) =>
+                              updateBuilderStep(idx, { agent_id: e.target.value })
+                            }
+                            className="h-7 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2 text-xs focus:outline-none"
+                          >
+                            {agents.length === 0 && (
+                              <option value="">Default Agent</option>
+                            )}
+                            {agents.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveBuilderStep(idx, -1)}
+                          disabled={idx === 0}
+                          title="Move up"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveBuilderStep(idx, 1)}
+                          disabled={idx === builderSteps.length - 1}
+                          title="Move down"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeBuilderStep(idx)}
+                          disabled={builderSteps.length <= 1}
+                          title="Remove step"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {step.kind === 'prompt' && (
+                      <textarea
+                        required
+                        rows={2}
+                        value={step.prompt}
+                        onChange={(e) =>
+                          updateBuilderStep(idx, { prompt: e.target.value })
+                        }
+                        placeholder="Prompt text (supports {{input.key}} and {{step-1.output}})…"
+                        className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
+                      />
+                    )}
+                    {step.kind === 'condition' && (
+                      <input
+                        required
+                        value={step.contains}
+                        onChange={(e) =>
+                          updateBuilderStep(idx, { contains: e.target.value })
+                        }
+                        placeholder="Contains substring (or full expression like {{step-1.output}} contains ok)"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
+                      />
+                    )}
+                    {step.kind === 'delay' && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          required
+                          type="number"
+                          min={0}
+                          value={step.duration_ms}
+                          onChange={(e) =>
+                            updateBuilderStep(idx, {
+                              duration_ms: Number(e.target.value),
+                            })
+                          }
+                          className="w-40 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
+                        />
+                        <span className="text-xs text-zinc-500">ms</span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={addBuilderStep}
+                  className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Step
+                </button>
+                <button
+                  type="submit"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Create Workflow
+                </button>
+              </div>
             </form>
 
             {lastRun && (
@@ -657,40 +882,79 @@ export const AuditPage: React.FC = () => {
                 workflows.map((wf) => (
                   <div
                     key={wf.id}
-                    className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-black/[0.015] dark:hover:bg-white/[0.02]"
+                    className="p-4 space-y-2.5 transition-all duration-150 hover:bg-black/[0.015] dark:hover:bg-white/[0.02]"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">{wf.name}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500">
-                          {wf.nodes?.length ?? 0} nodes
-                        </span>
-                      </div>
-                      {wf.description && (
-                        <p className="text-xs text-zinc-500">{wf.description}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => handleRunWorkflow(wf.id)}
-                        disabled={runningWorkflowId === wf.id}
-                        className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
-                      >
-                        {runningWorkflowId === wf.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5" />
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium">{wf.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500">
+                            {wf.nodes?.length ?? 0} nodes
+                          </span>
+                        </div>
+                        {wf.description && (
+                          <p className="text-xs text-zinc-500">{wf.description}</p>
                         )}
-                        Run
-                      </button>
-                      <button
-                        onClick={() => handleDeleteWorkflow(wf.id)}
-                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
-                        title="Delete workflow"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => {
+                            if (runPromptId === wf.id) {
+                              setRunPromptId(null);
+                              setRunInputJson('');
+                            } else {
+                              setRunPromptId(wf.id);
+                              setRunInputJson('');
+                            }
+                          }}
+                          disabled={runningWorkflowId === wf.id}
+                          className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                        >
+                          {runningWorkflowId === wf.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5" />
+                          )}
+                          Run
+                        </button>
+                        <button
+                          onClick={() => handleDeleteWorkflow(wf.id)}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
+                          title="Delete workflow"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
+
+                    {runPromptId === wf.id && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          value={runInputJson}
+                          onChange={(e) => setRunInputJson(e.target.value)}
+                          placeholder='Optional JSON input, e.g. {"topic":"auth"}'
+                          className="flex-1 h-8 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRunWorkflow(wf.id)}
+                          disabled={runningWorkflowId === wf.id}
+                          className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                        >
+                          Execute
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRunPromptId(null);
+                            setRunInputJson('');
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))
               )}

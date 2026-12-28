@@ -56,6 +56,12 @@ export interface AgentSkill {
   created_at: string;
 }
 
+export interface AgentExportBundle {
+  schema_version: number;
+  agent: Partial<Agent> & Record<string, unknown>;
+  skills: Array<Partial<AgentSkill> & Record<string, unknown>>;
+}
+
 export interface AgentToolGrant {
   agent_id?: string;
   tool_name: string;
@@ -97,6 +103,30 @@ export interface Project {
   local_only: boolean | number;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProjectTreeEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export interface ProjectTreeResponse {
+  path: string;
+  entries: ProjectTreeEntry[];
+}
+
+export interface ProjectFileResponse {
+  path: string;
+  content: string;
+  size: number;
+}
+
+export interface ProjectGitDiffResponse {
+  is_git: boolean;
+  status: string;
+  diff: string;
 }
 
 export interface SessionCapability {
@@ -179,6 +209,7 @@ export interface Task {
   code: string;
   project_id?: string | null;
   agent_id?: string | null;
+  parent_task_id?: string;
   title: string;
   description: string;
   status: TaskStatus;
@@ -507,6 +538,7 @@ export interface WorkflowNode {
   prompt?: string;
   expr?: string;
   delay_ms?: number;
+  config?: Record<string, unknown>;
 }
 
 export interface WorkflowEdge {

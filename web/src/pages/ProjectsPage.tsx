@@ -11,6 +11,11 @@ import {
   FileText,
   Plug,
   CalendarClock,
+  Folder,
+  FileCode,
+  GitBranch,
+  ChevronRight,
+  ArrowUp,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
@@ -18,7 +23,10 @@ import type {
   McpClientName,
   Project,
   ProjectDocItem,
+  ProjectFileResponse,
+  ProjectGitDiffResponse,
   ProjectSummary,
+  ProjectTreeEntry,
   SessionCapability,
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
@@ -57,6 +65,19 @@ export const ProjectsPage: React.FC = () => {
   } | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
 
+  // Project panel tab & Files / Git Diff state
+  const [projectTab, setProjectTab] = useState<'overview' | 'files' | 'git'>('overview');
+  const [treePath, setTreePath] = useState('');
+  const [treeEntries, setTreeEntries] = useState<ProjectTreeEntry[]>([]);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [treeError, setTreeError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<ProjectFileResponse | null>(null);
+  const [fileLoading, setFileLoading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [gitDiff, setGitDiff] = useState<ProjectGitDiffResponse | null>(null);
+  const [gitLoading, setGitLoading] = useState(false);
+  const [gitError, setGitError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!selectedId && projects.length > 0) {
       setSelectedId(projects[0].id);
@@ -74,8 +95,29 @@ export const ProjectsPage: React.FC = () => {
       setDocError(null);
       setInstallResult(null);
       setInstallError(null);
+      setTreePath('');
+      setTreeEntries([]);
+      setTreeError(null);
+      setSelectedFile(null);
+      setFileError(null);
+      setGitDiff(null);
+      setGitError(null);
+      if (projectTab === 'files') {
+        loadProjectTree(selectedId, '');
+      } else if (projectTab === 'git') {
+        loadProjectGitDiff(selectedId);
+      }
     }
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    if (projectTab === 'files' && treeEntries.length === 0 && !treeLoading) {
+      loadProjectTree(selectedId, treePath);
+    } else if (projectTab === 'git' && !gitDiff && !gitLoading) {
+      loadProjectGitDiff(selectedId);
+    }
+  }, [projectTab, selectedId]);
 
   const loadCapabilities = async (projectId: string) => {
     try {
@@ -108,6 +150,54 @@ export const ProjectsPage: React.FC = () => {
       );
     } finally {
       setSummariesLoading(false);
+    }
+  };
+
+  const loadProjectTree = async (projectId: string, path = '') => {
+    setTreeLoading(true);
+    setTreeError(null);
+    try {
+      const res = await api.getProjectTree(projectId, path);
+      const entries = Array.isArray(res?.entries) ? [...res.entries] : [];
+      entries.sort((a, b) => {
+        if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      setTreePath(res?.path ?? path);
+      setTreeEntries(entries);
+    } catch (err) {
+      setTreeEntries([]);
+      setTreeError(err instanceof Error ? err.message : 'Failed to load directory tree');
+    } finally {
+      setTreeLoading(false);
+    }
+  };
+
+  const loadProjectFile = async (projectId: string, path: string) => {
+    setFileLoading(true);
+    setFileError(null);
+    try {
+      const res = await api.getProjectFile(projectId, path);
+      setSelectedFile(res);
+    } catch (err) {
+      setSelectedFile(null);
+      setFileError(err instanceof Error ? err.message : 'Failed to load file');
+    } finally {
+      setFileLoading(false);
+    }
+  };
+
+  const loadProjectGitDiff = async (projectId: string) => {
+    setGitLoading(true);
+    setGitError(null);
+    try {
+      const res = await api.getProjectGitDiff(projectId);
+      setGitDiff(res);
+    } catch (err) {
+      setGitDiff(null);
+      setGitError(err instanceof Error ? err.message : 'Failed to load git diff');
+    } finally {
+      setGitLoading(false);
     }
   };
 
@@ -283,7 +373,7 @@ export const ProjectsPage: React.FC = () => {
             Select or create a project.
           </div>
         ) : (
-          <div className="max-w-3xl space-y-6">
+          <div className={`${projectTab === 'overview' ? 'max-w-3xl' : 'max-w-5xl'} space-y-6`}>
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h1 className="text-base font-semibold tracking-tight">
@@ -325,6 +415,47 @@ export const ProjectsPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="inline-flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1">
+              <button
+                type="button"
+                onClick={() => setProjectTab('overview')}
+                className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
+                  projectTab === 'overview'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <FolderGit2 className="w-3.5 h-3.5" />
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => setProjectTab('files')}
+                className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
+                  projectTab === 'files'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5" />
+                Files
+              </button>
+              <button
+                type="button"
+                onClick={() => setProjectTab('git')}
+                className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
+                  projectTab === 'git'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                Git Diff
+              </button>
+            </div>
+
+            {projectTab === 'overview' && (
+              <>
             {syncMsg && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-500">
                 {syncMsg}
@@ -590,6 +721,271 @@ export const ProjectsPage: React.FC = () => {
                 {mcpSnippet}
               </pre>
             </div>
+              </>
+            )}
+
+            {projectTab === 'files' && (
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1 text-xs font-mono min-w-0 overflow-x-auto">
+                    <button
+                      type="button"
+                      onClick={() => loadProjectTree(selectedProject.id, '')}
+                      className="px-1.5 py-0.5 rounded hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-zinc-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                    >
+                      root
+                    </button>
+                    {treePath
+                      .split('/')
+                      .filter(Boolean)
+                      .map((seg, idx, arr) => {
+                        const target = arr.slice(0, idx + 1).join('/');
+                        return (
+                          <React.Fragment key={target}>
+                            <ChevronRight className="w-3 h-3 text-zinc-400 shrink-0" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                loadProjectTree(selectedProject.id, target)
+                              }
+                              className="px-1.5 py-0.5 rounded hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-zinc-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                            >
+                              {seg}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => loadProjectTree(selectedProject.id, treePath)}
+                    disabled={treeLoading}
+                    className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] text-xs hover:bg-black/[0.04] dark:hover:bg-white/[0.08] cursor-pointer disabled:opacity-40 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${treeLoading ? 'animate-spin' : ''}`}
+                    />
+                    Refresh
+                  </button>
+                </div>
+
+                {treeError && (
+                  <div className="px-4 py-2.5 text-xs text-rose-500 border-b border-black/[0.06] dark:border-white/[0.06]">
+                    {treeError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[420px]">
+                  <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-black/[0.06] dark:border-white/[0.06] max-h-[560px] overflow-y-auto divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                    {treePath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parent = treePath
+                            .split('/')
+                            .filter(Boolean)
+                            .slice(0, -1)
+                            .join('/');
+                          loadProjectTree(selectedProject.id, parent);
+                        }}
+                        className="w-full px-3.5 py-2 flex items-center gap-2 text-xs font-mono text-zinc-500 hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer text-left"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+                        ..
+                      </button>
+                    )}
+                    {treeLoading && treeEntries.length === 0 ? (
+                      <div className="p-4 text-xs text-zinc-500">Loading…</div>
+                    ) : treeEntries.length === 0 ? (
+                      <div className="p-4 text-xs text-zinc-500">Empty directory.</div>
+                    ) : (
+                      treeEntries.map((entry) => (
+                        <button
+                          key={entry.path}
+                          type="button"
+                          onClick={() =>
+                            entry.is_dir
+                              ? loadProjectTree(selectedProject.id, entry.path)
+                              : loadProjectFile(selectedProject.id, entry.path)
+                          }
+                          className={`w-full px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-left cursor-pointer transition-all duration-150 ${
+                            selectedFile?.path === entry.path
+                              ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-medium'
+                              : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04] text-zinc-700 dark:text-zinc-300'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0 font-mono truncate">
+                            {entry.is_dir ? (
+                              <Folder className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            ) : (
+                              <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                            )}
+                            <span className="truncate">{entry.name}</span>
+                          </span>
+                          {!entry.is_dir && (
+                            <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                              {formatBytes(entry.size)}
+                            </span>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-8 flex flex-col min-w-0">
+                    {fileError && (
+                      <div className="p-4 text-xs text-rose-500">{fileError}</div>
+                    )}
+                    {fileLoading ? (
+                      <div className="p-4 text-xs text-zinc-500">Loading file…</div>
+                    ) : selectedFile ? (
+                      <>
+                        <div className="px-4 py-2 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-2 bg-black/[0.02] dark:bg-white/[0.02]">
+                          <span className="text-xs font-mono text-zinc-600 dark:text-zinc-300 truncate">
+                            {selectedFile.path}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] font-mono text-zinc-400">
+                              {formatBytes(selectedFile.size)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyText('file', selectedFile.content)}
+                              className="h-6 px-2 inline-flex items-center gap-1 rounded border border-black/[0.08] dark:border-white/[0.1] text-[11px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] cursor-pointer"
+                            >
+                              {copiedKey === 'file' ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-500" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  Copy
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <pre className="p-4 text-xs font-mono leading-relaxed overflow-auto max-h-[520px] text-zinc-800 dark:text-zinc-200 whitespace-pre">
+                          {selectedFile.content}
+                        </pre>
+                      </>
+                    ) : (
+                      <div className="flex-1 flex items-center justify-center p-6 text-xs text-zinc-500">
+                        Select a file to view.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {projectTab === 'git' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs">
+                    <GitBranch className="w-3.5 h-3.5 text-zinc-500" />
+                    <span className="font-semibold">Working Tree</span>
+                    {gitDiff && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                          gitDiff.is_git
+                            ? 'bg-emerald-500/15 text-emerald-500'
+                            : 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-500'
+                        }`}
+                      >
+                        {gitDiff.is_git ? 'git' : 'non-git'}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => loadProjectGitDiff(selectedProject.id)}
+                    disabled={gitLoading}
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium cursor-pointer disabled:opacity-40"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${gitLoading ? 'animate-spin' : ''}`}
+                    />
+                    Refresh
+                  </button>
+                </div>
+
+                {gitError && (
+                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500">
+                    {gitError}
+                  </div>
+                )}
+
+                {gitLoading && !gitDiff ? (
+                  <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 text-xs text-zinc-500">
+                    Loading git status &amp; diff…
+                  </div>
+                ) : gitDiff && !gitDiff.is_git ? (
+                  <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 text-xs text-zinc-500">
+                    Not a git repository.
+                  </div>
+                ) : gitDiff ? (
+                  <>
+                    <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-4 space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        git status
+                      </div>
+                      {gitDiff.status?.trim() ? (
+                        <pre className="text-xs font-mono text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap overflow-x-auto">
+                          {gitDiff.status}
+                        </pre>
+                      ) : (
+                        <p className="text-xs text-zinc-500">Working tree clean.</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
+                      <div className="px-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Unified Diff
+                      </div>
+                      {gitDiff.diff?.trim() ? (
+                        <div className="max-h-[540px] overflow-auto bg-zinc-950/95 p-3 font-mono text-xs leading-relaxed">
+                          {gitDiff.diff.split('\n').map((line, i) => {
+                            let cls = 'text-zinc-300';
+                            if (line.startsWith('@@')) {
+                              cls = 'text-cyan-400 bg-cyan-500/10';
+                            } else if (
+                              line.startsWith('+') &&
+                              !line.startsWith('+++')
+                            ) {
+                              cls = 'text-emerald-400 bg-emerald-500/10';
+                            } else if (
+                              line.startsWith('-') &&
+                              !line.startsWith('---')
+                            ) {
+                              cls = 'text-rose-400 bg-rose-500/10';
+                            } else if (
+                              line.startsWith('diff --git') ||
+                              line.startsWith('index ') ||
+                              line.startsWith('---') ||
+                              line.startsWith('+++')
+                            ) {
+                              cls = 'text-zinc-400 font-semibold';
+                            }
+                            return (
+                              <div key={i} className={`px-2 whitespace-pre ${cls}`}>
+                                {line || ' '}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="p-4 text-xs text-zinc-500">
+                          No unstaged or staged diff.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -711,3 +1107,10 @@ const CreateProjectModal: React.FC<{
     </div>
   );
 };
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
