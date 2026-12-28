@@ -1,0 +1,235 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ericcao/kestrel/internal/db"
+	"github.com/ericcao/kestrel/internal/llm"
+	"github.com/ericcao/kestrel/internal/sandbox"
+)
+
+const approvalTTL = 24 * time.Hour
+
+// Registry manages available tools, grant enforcement, and approval-gated invocation.
+type Registry struct {
+	tools map[string]Tool
+	store *db.Store
+	sb    sandbox.Runner
+	mem   MemoryPort
+}
+
+// NewRegistry creates a Registry and registers all built-in tools.
+func NewRegistry(store *db.Store, sb sandbox.Runner, mem MemoryPort) *Registry {
+	r := &Registry{
+		tools: make(map[string]Tool),
+		store: store,
+		sb:    sb,
+		mem:   mem,
+	}
+	r.registerBuiltins()
+	return r
+}
+
+// Register adds or replaces a tool in the registry.
+func (r *Registry) Register(t Tool) {
+	if t == nil {
+		return
+	}
+	r.tools[t.Name()] = t
+}
+
+// Get returns a registered tool by name.
+func (r *Registry) Get(name string) (Tool, bool) {
+	t, ok := r.tools[name]
+	return t, ok
+}
+
+// EffectiveMode computes the fail-closed grant mode for agentID on toolName.
+// Unknown tools or invalid modes resolve to "deny".
+// If parentAgentID is non-empty, the result is intersected with the parent's
+// effective mode using strict order deny > ask > allow (delegation never escalates).
+func (r *Registry) EffectiveMode(ctx context.Context, agentID, parentAgentID, toolName string) (string, error) {
+	mode, err := r.effectiveModeSingle(ctx, agentID, toolName)
+	if err != nil {
+		return ModeDeny, err
+	}
+	if parentAgentID != "" {
+		parentMode, err := r.effectiveModeSingle(ctx, parentAgentID, toolName)
+		if err != nil {
+			return ModeDeny, err
+		}
+		mode = intersectModes(mode, parentMode)
+	}
+	return mode, nil
+}
+
+func (r *Registry) effectiveModeSingle(ctx context.Context, agentID, toolName string) (string, error) {
+	tool, ok := r.tools[toolName]
+	if !ok {
+		return ModeDeny, nil
+	}
+	if strings.TrimSpace(agentID) == "" {
+		return ModeDeny, nil
+	}
+	if r.store == nil {
+		return ModeDeny, errors.New("tools: store is not configured")
+	}
+
+	grants, err := r.store.ListToolGrants(ctx, agentID)
+	if err != nil {
+		return ModeDeny, fmt.Errorf("tools: list grants for agent %q: %w", agentID, err)
+	}
+	for _, g := range grants {
+		if g.ToolName == toolName {
+			return normalizeMode(g.Mode), nil
+		}
+	}
+	return normalizeMode(tool.DefaultMode()), nil
+}
+
+func normalizeMode(mode string) string {
+	switch mode {
+	case ModeAllow:
+		return ModeAllow
+	case ModeAsk:
+		return ModeAsk
+	default:
+		return ModeDeny
+	}
+}
+
+func modeRank(mode string) int {
+	switch mode {
+	case ModeAllow:
+		return 1
+	case ModeAsk:
+		return 2
+	default:
+		return 3 // ModeDeny or unknown -> most restrictive
+	}
+}
+
+func intersectModes(a, b string) string {
+	if modeRank(a) >= modeRank(b) {
+		return normalizeMode(a)
+	}
+	return normalizeMode(b)
+}
+
+// ListLLMTools returns tool definitions visible to the LLM for the given agent
+// (and optional parent agent), excluding any tool whose effective mode is "deny".
+func (r *Registry) ListLLMTools(ctx context.Context, agentID, parentAgentID string) ([]llm.ToolDef, error) {
+	names := make([]string, 0, len(r.tools))
+	for name := range r.tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	defs := make([]llm.ToolDef, 0, len(names))
+	for _, name := range names {
+		mode, err := r.EffectiveMode(ctx, agentID, parentAgentID, name)
+		if err != nil {
+			return nil, err
+		}
+		if mode == ModeDeny {
+			continue
+		}
+		t := r.tools[name]
+		defs = append(defs, llm.ToolDef{
+			Name:        t.Name(),
+			Description: t.Description(),
+			Parameters:  t.Parameters(),
+		})
+	}
+	return defs, nil
+}
+
+// Invoke enforces grants and approval gates before executing toolName.
+func (r *Registry) Invoke(ctx context.Context, execCtx ExecContext, toolName string, rawArgs json.RawMessage) (string, error) {
+	mode, err := r.EffectiveMode(ctx, execCtx.AgentID, execCtx.ParentAgentID, toolName)
+	if err != nil {
+		return "", err
+	}
+	if mode == ModeDeny {
+		return "", fmt.Errorf("tools: permission denied for tool %q", toolName)
+	}
+
+	tool, ok := r.tools[toolName]
+	if !ok {
+		return "", fmt.Errorf("tools: unknown tool %q", toolName)
+	}
+
+	if execCtx.ApprovedID != "" {
+		if err := r.consumeApproval(ctx, execCtx.ApprovedID, execCtx.AgentID, toolName); err != nil {
+			return "", err
+		}
+		return tool.Execute(ctx, execCtx, rawArgs)
+	}
+
+	if mode == ModeAsk {
+		paramsJSON := strings.TrimSpace(string(rawArgs))
+		if paramsJSON == "" {
+			paramsJSON = "{}"
+		}
+		appr := &db.ToolApproval{
+			RunID:      execCtx.RunID,
+			SessionID:  execCtx.SessionID,
+			AgentID:    execCtx.AgentID,
+			ToolName:   toolName,
+			ParamsJSON: paramsJSON,
+			Status:     "pending",
+			ExpiresAt:  time.Now().UTC().Add(approvalTTL).Format(time.RFC3339Nano),
+		}
+		if err := r.store.CreateApproval(ctx, appr); err != nil {
+			return "", fmt.Errorf("tools: create approval for %q: %w", toolName, err)
+		}
+		return "", &ErrApprovalRequired{Approval: appr}
+	}
+
+	return tool.Execute(ctx, execCtx, rawArgs)
+}
+
+func (r *Registry) consumeApproval(ctx context.Context, approvalID, agentID, toolName string) error {
+	if r.store == nil {
+		return errors.New("tools: store is not configured")
+	}
+	appr, err := r.store.GetApproval(ctx, approvalID)
+	if err != nil {
+		return fmt.Errorf("tools: load approval %q: %w", approvalID, err)
+	}
+	if appr.AgentID != agentID {
+		return fmt.Errorf("tools: approval %q belongs to agent %q, not %q", approvalID, appr.AgentID, agentID)
+	}
+	if appr.ToolName != toolName {
+		return fmt.Errorf("tools: approval %q is for tool %q, not %q", approvalID, appr.ToolName, toolName)
+	}
+	if appr.Status != "approved" {
+		return fmt.Errorf("tools: approval %q is %q, expected approved", approvalID, appr.Status)
+	}
+	if appr.ExpiresAt != "" {
+		exp, err := parseTimestamp(appr.ExpiresAt)
+		if err != nil {
+			return fmt.Errorf("tools: invalid approval expiration %q: %w", appr.ExpiresAt, err)
+		}
+		if time.Now().UTC().After(exp) {
+			return fmt.Errorf("tools: approval %q has expired", approvalID)
+		}
+	}
+	if err := r.store.MarkApprovalExecuted(ctx, approvalID); err != nil {
+		return fmt.Errorf("tools: mark approval %q executed: %w", approvalID, err)
+	}
+	return nil
+}
+
+func parseTimestamp(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339, s)
+}

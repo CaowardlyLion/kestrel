@@ -1,0 +1,23 @@
+# Binaries & build artifacts
+/kestrel
+/bin/
+*.exe
+*.test
+*.out
+
+# Local data & secrets
+.env
+.kestrel/
+*.db
+*.db-wal
+*.db-shm
+master.key
+
+# Frontend
+web/node_modules/
+web/dist/
+!web/dist/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db

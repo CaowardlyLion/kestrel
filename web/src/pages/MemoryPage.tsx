@@ -1,0 +1,576 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Search,
+  Plus,
+  Trash2,
+  History,
+  MapPin,
+  Pin,
+  ArrowRightLeft,
+  X,
+  Edit3,
+} from 'lucide-react';
+import { api } from '../api/client';
+import type {
+  AgentHandoff,
+  DrawerKind,
+  Memory,
+  MemoryLayer,
+  MemoryVersion,
+  PinnedFact,
+} from '../api/types';
+
+const DRAWERS: { id: DrawerKind | 'all'; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'owner', label: 'Owner' },
+  { id: 'project', label: 'Project' },
+  { id: 'experience', label: 'Experience' },
+  { id: 'task', label: 'Task' },
+  { id: 'people', label: 'People' },
+];
+
+export const MemoryPage: React.FC = () => {
+  const [drawer, setDrawer] = useState<DrawerKind | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [pinnedFacts, setPinnedFacts] = useState<PinnedFact[]>([]);
+  const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
+
+  const [newFact, setNewFact] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingMemory, setEditingMemory] = useState<Memory | null>(null);
+  const [versionsModal, setVersionsModal] = useState<{
+    memory: Memory;
+    versions: MemoryVersion[];
+  } | null>(null);
+  const [whereModal, setWhereModal] = useState<Record<string, unknown> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    loadMemories();
+  }, [drawer]);
+
+  useEffect(() => {
+    loadSidePanels();
+  }, []);
+
+  const loadMemories = async () => {
+    try {
+      const list = await api.listMemories(
+        drawer === 'all' ? undefined : { drawer_kind: drawer },
+      );
+      setMemories(Array.isArray(list) ? list : []);
+    } catch {
+      setMemories([]);
+    }
+  };
+
+  const loadSidePanels = async () => {
+    try {
+      const [facts, hfs] = await Promise.all([
+        api.listPinnedFacts().catch(() => []),
+        api.listHandoffs().catch(() => []),
+      ]);
+      setPinnedFacts(Array.isArray(facts) ? facts : []);
+      setHandoffs(Array.isArray(hfs) ? hfs : []);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) {
+      loadMemories();
+      return;
+    }
+    try {
+      const res = await api.searchMemories({
+        query: searchQuery.trim(),
+        drawer_kind: drawer === 'all' ? undefined : drawer,
+        limit: 30,
+      });
+      setMemories(Array.isArray(res) ? res : []);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    try {
+      await api.deleteMemory(id);
+      setMemories((prev) => prev.filter((m) => m.id !== id));
+    } catch {
+      // ignore
+    }
+  };
+
+  const openVersions = async (memory: Memory) => {
+    try {
+      const versions = await api.getMemoryVersions(memory.id);
+      setVersionsModal({
+        memory,
+        versions: Array.isArray(versions) ? versions : [],
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const openWhere = async (memory: Memory) => {
+    try {
+      const info = await api.getMemoryWhere(memory.id);
+      setWhereModal(info);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleAddPinnedFact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFact.trim()) return;
+    try {
+      const created = await api.createPinnedFact({
+        scope_kind: 'global',
+        content: newFact.trim(),
+      });
+      setPinnedFacts((prev) => [created, ...prev]);
+      setNewFact('');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeletePinnedFact = async (id: string) => {
+    try {
+      await api.deletePinnedFact(id);
+      setPinnedFacts((prev) => prev.filter((f) => f.id !== id));
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="h-full flex overflow-hidden">
+      {/* Main Memory Explorer */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <header className="h-14 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+            {DRAWERS.map((d) => (
+              <button
+                key={d.id}
+                onClick={() => setDrawer(d.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                  drawer === d.id
+                    ? 'bg-white dark:bg-zinc-800 shadow-xs'
+                    : 'text-zinc-500'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => {
+              setEditingMemory(null);
+              setCreateOpen(true);
+            }}
+            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Memory
+          </button>
+        </header>
+
+        {/* Hybrid Search Bar */}
+        <form
+          onSubmit={handleSearch}
+          className="px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Hybrid semantic + keyword memory search…"
+              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 pl-9 pr-3 py-1.5 text-xs"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+          >
+            Search
+          </button>
+        </form>
+
+        {/* Memory List */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-3">
+          {memories.length === 0 ? (
+            <div className="text-center py-16 text-xs text-zinc-500">
+              No memories found in this drawer.
+            </div>
+          ) : (
+            memories.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                      {m.drawer_kind}
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+                      {m.layer}
+                    </span>
+                    {m.topic_key && (
+                      <span className="text-xs font-mono text-zinc-400">
+                        #{m.topic_key}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-zinc-400">
+                      v{m.version} · imp {m.importance} · {m.trust}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => openWhere(m)}
+                      className="p-1 text-zinc-400 hover:text-indigo-400 cursor-pointer"
+                      title="Provenance"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => openVersions(m)}
+                      className="p-1 text-zinc-400 hover:text-indigo-400 cursor-pointer"
+                      title="Version history"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEditingMemory(m);
+                        setCreateOpen(true);
+                      }}
+                      className="p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                      title="Edit"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteMemory(m.id)}
+                      className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap">
+                  {m.content}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Right Panel: Pinned Facts & Handoffs */}
+      <aside className="w-80 shrink-0 border-l border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 overflow-y-auto p-4 space-y-6">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
+            <Pin className="w-3.5 h-3.5 text-indigo-500" />
+            Pinned Facts
+          </h3>
+          <form onSubmit={handleAddPinnedFact} className="flex gap-1.5 mb-2.5">
+            <input
+              value={newFact}
+              onChange={(e) => setNewFact(e.target.value)}
+              placeholder="Pin an invariant fact…"
+              className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs cursor-pointer"
+            >
+              Pin
+            </button>
+          </form>
+
+          <div className="space-y-1.5">
+            {pinnedFacts.map((f) => (
+              <div
+                key={f.id}
+                className="group flex items-start justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 text-xs"
+              >
+                <span>{f.content}</span>
+                <button
+                  onClick={() => handleDeletePinnedFact(f.id)}
+                  className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
+            <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
+            Handoffs Timeline
+          </h3>
+          {handoffs.length === 0 ? (
+            <p className="text-xs text-zinc-500">No handoffs yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {handoffs.map((h) => (
+                <div
+                  key={h.id}
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                    <span className="uppercase font-medium">
+                      {h.scope_kind}
+                    </span>
+                    <span>{new Date(h.created_at).toLocaleString()}</span>
+                  </div>
+                  <div className="text-zinc-600 dark:text-zinc-300 font-mono text-[11px]">
+                    {h.scope_id}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Create / Edit Memory Modal */}
+      {createOpen && (
+        <MemoryModal
+          memory={editingMemory}
+          onClose={() => setCreateOpen(false)}
+          onSaved={() => {
+            setCreateOpen(false);
+            loadMemories();
+          }}
+        />
+      )}
+
+      {/* Version History Modal */}
+      {versionsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setVersionsModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Version History</h3>
+              <button
+                onClick={() => setVersionsModal(null)}
+                className="p-1 text-zinc-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {versionsModal.versions.map((v) => (
+                <div
+                  key={v.id}
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 text-xs space-y-1"
+                >
+                  <div className="flex justify-between text-zinc-400">
+                    <span>
+                      v{v.version} by {v.changed_by}
+                    </span>
+                    <span>{new Date(v.created_at).toLocaleString()}</span>
+                  </div>
+                  <p className="text-zinc-800 dark:text-zinc-200">{v.content}</p>
+                  {v.reason && (
+                    <p className="text-[11px] text-zinc-500">
+                      Reason: {v.reason}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Where Modal */}
+      {whereModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setWhereModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Memory Provenance</h3>
+              <button
+                onClick={() => setWhereModal(null)}
+                className="p-1 text-zinc-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <pre className="text-xs font-mono bg-zinc-950 text-zinc-200 p-3 rounded-lg overflow-x-auto">
+              {JSON.stringify(whereModal, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MemoryModal: React.FC<{
+  memory: Memory | null;
+  onClose: () => void;
+  onSaved: () => void;
+}> = ({ memory, onClose, onSaved }) => {
+  const [drawerKind, setDrawerKind] = useState<DrawerKind>(
+    memory?.drawer_kind || 'owner',
+  );
+  const [drawerKey, setDrawerKey] = useState(memory?.drawer_key || '');
+  const [topicKey, setTopicKey] = useState(memory?.topic_key || '');
+  const [layer, setLayer] = useState<MemoryLayer>(memory?.layer || 'factual');
+  const [importance, setImportance] = useState(memory?.importance ?? 5);
+  const [content, setContent] = useState(memory?.content || '');
+  const [reason, setReason] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!content.trim()) return;
+    if (memory) {
+      await api.updateMemory(memory.id, {
+        content: content.trim(),
+        importance,
+        topic_key: topicKey,
+        reason: reason || 'Updated from Memory UI',
+      });
+    } else {
+      await api.createMemory({
+        drawer_kind: drawerKind,
+        drawer_key: drawerKey,
+        topic_key: topicKey,
+        layer,
+        importance,
+        content: content.trim(),
+      });
+    }
+    onSaved();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={onClose}
+    >
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+        className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+      >
+        <h2 className="text-sm font-semibold">
+          {memory ? 'Edit Memory' : 'Create Memory'}
+        </h2>
+
+        {!memory && (
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={drawerKind}
+              onChange={(e) => setDrawerKind(e.target.value as DrawerKind)}
+              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+            >
+              <option value="owner">owner</option>
+              <option value="project">project</option>
+              <option value="experience">experience</option>
+              <option value="task">task</option>
+              <option value="people">people</option>
+            </select>
+
+            <select
+              value={layer}
+              onChange={(e) => setLayer(e.target.value as MemoryLayer)}
+              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+            >
+              <option value="factual">factual</option>
+              <option value="experiential">experiential</option>
+              <option value="working">working</option>
+            </select>
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-3">
+          <input
+            placeholder="drawer_key"
+            value={drawerKey}
+            disabled={Boolean(memory)}
+            onChange={(e) => setDrawerKey(e.target.value)}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+          />
+          <input
+            placeholder="topic_key"
+            value={topicKey}
+            onChange={(e) => setTopicKey(e.target.value)}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+          />
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={importance}
+            onChange={(e) => setImportance(Number(e.target.value))}
+            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+          />
+        </div>
+
+        <textarea
+          required
+          rows={4}
+          placeholder="Memory content…"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+        />
+
+        {memory && (
+          <input
+            placeholder="Change reason (optional)"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+          />
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium cursor-pointer"
+          >
+            Save
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

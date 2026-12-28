@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+
+  code, pre, kbd, .font-mono {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.6);
+}
+
+/* Markdown prose adjustments */
+.kestrel-prose {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.kestrel-prose p + p {
+  margin-top: 0.65rem;
+}
+
+.kestrel-prose ul, .kestrel-prose ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding-left: 1.35rem;
+}
+
+.kestrel-prose ul {
+  list-style-type: disc;
+}
+
+.kestrel-prose ol {
+  list-style-type: decimal;
+}
+
+.kestrel-prose li + li {
+  margin-top: 0.2rem;
+}
+
+.kestrel-prose h1, .kestrel-prose h2, .kestrel-prose h3, .kestrel-prose h4 {
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.kestrel-prose h1 { font-size: 1.15rem; }
+.kestrel-prose h2 { font-size: 1.05rem; }
+.kestrel-prose h3 { font-size: 0.95rem; }
+
+.kestrel-prose pre {
+  margin: 0.65rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.kestrel-prose :not(pre) > code {
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.8em;
+}
+
+.kestrel-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65rem 0;
+  font-size: 0.8rem;
+}
+
+.kestrel-prose th, .kestrel-prose td {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid rgba(113, 113, 122, 0.25);
+  text-align: left;
+}
+
+.kestrel-prose blockquote {
+  border-left: 3px solid rgba(99, 102, 241, 0.5);
+  padding-left: 0.75rem;
+  margin: 0.6rem 0;
+  opacity: 0.85;
+}

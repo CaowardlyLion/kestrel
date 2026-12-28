@@ -1,0 +1,415 @@
+import type {
+  Agent,
+  AgentHandoff,
+  AgentSkill,
+  AgentToolGrant,
+  ChatMessage,
+  ChatSession,
+  HealthResponse,
+  Memory,
+  MemoryProposal,
+  MemoryVersion,
+  PinnedFact,
+  Project,
+  ProviderModelsResponse,
+  SSEEvent,
+  SessionCapability,
+  SettingsMap,
+  SetupStatus,
+  Task,
+  TaskRun,
+  ToolApproval,
+} from './types';
+
+const TOKEN_STORAGE_KEY = 'kestrel_auth_token';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: () => void) {
+  unauthorizedHandler = handler;
+}
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(status: number, message: string, body?: unknown) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+function buildHeaders(extra?: HeadersInit): Headers {
+  const headers = new Headers(extra);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const token = getStoredToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return headers;
+}
+
+export async function apiFetch<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'include',
+    headers: buildHeaders(init.headers),
+  });
+
+  if (res.status === 401) {
+    setStoredToken(null);
+    unauthorizedHandler?.();
+    throw new ApiError(401, 'Unauthorized');
+  }
+
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!res.ok) {
+    const msg =
+      (parsed && typeof parsed === 'object' && 'error' in parsed
+        ? String((parsed as { error: unknown }).error)
+        : null) ||
+      (typeof parsed === 'string' && parsed) ||
+      `Request failed (${res.status})`;
+    throw new ApiError(res.status, msg, parsed);
+  }
+
+  return parsed as T;
+}
+
+export async function streamSSE<T = Record<string, unknown>>(
+  path: string,
+  options: {
+    method?: 'GET' | 'POST';
+    body?: unknown;
+    signal?: AbortSignal;
+  },
+  onEvent: (ev: SSEEvent<T>) => void,
+): Promise<void> {
+  const res = await fetch(path, {
+    method: options.method ?? 'GET',
+    credentials: 'include',
+    headers: buildHeaders({ Accept: 'text/event-stream' }),
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: options.signal,
+  });
+
+  if (res.status === 401) {
+    setStoredToken(null);
+    unauthorizedHandler?.();
+    throw new ApiError(401, 'Unauthorized');
+  }
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new ApiError(res.status, text || `SSE failed (${res.status})`);
+  }
+
+  if (!res.body) {
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let currentEvent = 'message';
+  let dataLines: string[] = [];
+
+  const dispatch = () => {
+    if (dataLines.length === 0) return;
+    const raw = dataLines.join('\n');
+    let parsed: unknown = raw;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = { text: raw };
+    }
+    onEvent({ event: currentEvent || 'message', data: parsed as T });
+    currentEvent = 'message';
+    dataLines = [];
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      dispatch();
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      if (line === '') {
+        dispatch();
+        continue;
+      }
+      if (line.startsWith(':')) {
+        continue;
+      }
+      if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+  }
+}
+
+export const api = {
+  // System & Auth
+  health: () => apiFetch<HealthResponse>('/api/health'),
+  setupStatus: () => apiFetch<SetupStatus>('/api/setup/status'),
+  setupInit: (password: string) =>
+    apiFetch<{ token?: string; ok?: boolean }>('/api/setup/init', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  login: (password: string) =>
+    apiFetch<{ token?: string; ok?: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  logout: () =>
+    apiFetch<{ ok?: boolean }>('/api/auth/logout', { method: 'POST' }),
+  getSettings: () => apiFetch<SettingsMap>('/api/settings'),
+  updateSettings: (settings: SettingsMap) =>
+    apiFetch<SettingsMap>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+
+  // Agents
+  listAgents: () => apiFetch<Agent[]>('/api/agents'),
+  createAgent: (data: Partial<Agent>) =>
+    apiFetch<Agent>('/api/agents', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getAgent: (id: string) => apiFetch<Agent>(`/api/agents/${id}`),
+  updateAgent: (id: string, data: Partial<Agent>) =>
+    apiFetch<Agent>(`/api/agents/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteAgent: (id: string) =>
+    apiFetch<void>(`/api/agents/${id}`, { method: 'DELETE' }),
+  getAgentGrants: (id: string) =>
+    apiFetch<AgentToolGrant[]>(`/api/agents/${id}/grants`),
+  updateAgentGrants: (id: string, grants: AgentToolGrant[]) =>
+    apiFetch<AgentToolGrant[]>(`/api/agents/${id}/grants`, {
+      method: 'PUT',
+      body: JSON.stringify({ grants }),
+    }),
+  listAgentSkills: (id: string) =>
+    apiFetch<AgentSkill[]>(`/api/agents/${id}/skills`),
+  createAgentSkill: (
+    id: string,
+    data: { name: string; description: string; body: string },
+  ) =>
+    apiFetch<AgentSkill>(`/api/agents/${id}/skills`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteAgentSkill: (id: string, skillId: string) =>
+    apiFetch<void>(`/api/agents/${id}/skills/${skillId}`, {
+      method: 'DELETE',
+    }),
+  listProviderModels: () =>
+    apiFetch<ProviderModelsResponse>('/api/providers/models'),
+
+  // Projects & MCP
+  listProjects: () => apiFetch<Project[]>('/api/projects'),
+  createProject: (data: Partial<Project>) =>
+    apiFetch<Project>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getProject: (id: string) => apiFetch<Project>(`/api/projects/${id}`),
+  updateProject: (id: string, data: Partial<Project>) =>
+    apiFetch<Project>(`/api/projects/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteProject: (id: string) =>
+    apiFetch<void>(`/api/projects/${id}`, { method: 'DELETE' }),
+  syncProjectFiles: (id: string) =>
+    apiFetch<{ ok?: boolean; files?: string[]; message?: string }>(
+      `/api/projects/${id}/sync-files`,
+      { method: 'POST' },
+    ),
+  listProjectCapabilities: (id: string) =>
+    apiFetch<SessionCapability[]>(`/api/projects/${id}/capabilities`),
+  createProjectCapability: (
+    id: string,
+    data: { client_name: string; scopes: string[]; ttl_hours?: number },
+  ) =>
+    apiFetch<SessionCapability>(`/api/projects/${id}/capabilities`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  revokeCapability: (id: string) =>
+    apiFetch<void>(`/api/capabilities/${id}`, { method: 'DELETE' }),
+
+  // Chat
+  listSessions: () => apiFetch<ChatSession[]>('/api/sessions'),
+  createSession: (data: {
+    title?: string;
+    agent_id: string;
+    project_id?: string | null;
+  }) =>
+    apiFetch<ChatSession>('/api/sessions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getSession: (id: string) => apiFetch<ChatSession>(`/api/sessions/${id}`),
+  deleteSession: (id: string) =>
+    apiFetch<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
+  getSessionMessages: (id: string) =>
+    apiFetch<ChatMessage[]>(`/api/sessions/${id}/messages`),
+
+  // Tasks & Runs
+  listTasks: (params?: { status?: string; project_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set('status', params.status);
+    if (params?.project_id) q.set('project_id', params.project_id);
+    const qs = q.toString();
+    return apiFetch<Task[]>(`/api/tasks${qs ? `?${qs}` : ''}`);
+  },
+  createTask: (data: Partial<Task>) =>
+    apiFetch<Task>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getTask: (id: string) => apiFetch<Task>(`/api/tasks/${id}`),
+  updateTask: (id: string, data: Partial<Task>) =>
+    apiFetch<Task>(`/api/tasks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteTask: (id: string) =>
+    apiFetch<void>(`/api/tasks/${id}`, { method: 'DELETE' }),
+  runTask: (id: string) =>
+    apiFetch<TaskRun>(`/api/tasks/${id}/run`, { method: 'POST' }),
+  listRuns: (taskId?: string) =>
+    apiFetch<TaskRun[]>(
+      `/api/runs${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ''}`,
+    ),
+  getRun: (id: string) => apiFetch<TaskRun>(`/api/runs/${id}`),
+  cancelRun: (id: string) =>
+    apiFetch<{ ok?: boolean }>(`/api/runs/${id}/cancel`, { method: 'POST' }),
+
+  // Approvals
+  listApprovals: (status = 'pending') =>
+    apiFetch<ToolApproval[]>(
+      `/api/approvals${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+  approveTool: (id: string) =>
+    apiFetch<ToolApproval>(`/api/approvals/${id}/approve`, { method: 'POST' }),
+  denyTool: (id: string) =>
+    apiFetch<ToolApproval>(`/api/approvals/${id}/deny`, { method: 'POST' }),
+
+  // Memory & Handoffs
+  listMemories: (params?: { drawer_kind?: string; drawer_key?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.drawer_kind) q.set('drawer_kind', params.drawer_kind);
+    if (params?.drawer_key) q.set('drawer_key', params.drawer_key);
+    const qs = q.toString();
+    return apiFetch<Memory[]>(`/api/memories${qs ? `?${qs}` : ''}`);
+  },
+  createMemory: (data: Partial<Memory>) =>
+    apiFetch<Memory>('/api/memories', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  searchMemories: (data: {
+    query: string;
+    drawer_kind?: string;
+    drawer_key?: string;
+    limit?: number;
+  }) =>
+    apiFetch<Memory[]>('/api/memories/search', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateMemory: (id: string, data: Partial<Memory> & { reason?: string }) =>
+    apiFetch<Memory>(`/api/memories/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteMemory: (id: string) =>
+    apiFetch<void>(`/api/memories/${id}`, { method: 'DELETE' }),
+  getMemoryVersions: (id: string) =>
+    apiFetch<MemoryVersion[]>(`/api/memories/${id}/versions`),
+  getMemoryWhere: (id: string) =>
+    apiFetch<Record<string, unknown>>(`/api/memories/${id}/where`),
+  listPinnedFacts: () => apiFetch<PinnedFact[]>('/api/pinned-facts'),
+  createPinnedFact: (data: {
+    scope_kind: 'global' | 'project';
+    scope_key?: string;
+    content: string;
+  }) =>
+    apiFetch<PinnedFact>('/api/pinned-facts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deletePinnedFact: (id: string) =>
+    apiFetch<void>(`/api/pinned-facts/${id}`, { method: 'DELETE' }),
+  listProposals: (status = 'pending') =>
+    apiFetch<MemoryProposal[]>(
+      `/api/proposals${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+  approveProposal: (id: string) =>
+    apiFetch<MemoryProposal>(`/api/proposals/${id}/approve`, {
+      method: 'POST',
+    }),
+  rejectProposal: (id: string) =>
+    apiFetch<MemoryProposal>(`/api/proposals/${id}/reject`, { method: 'POST' }),
+  listHandoffs: (params?: { scope_kind?: string; scope_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.scope_kind) q.set('scope_kind', params.scope_kind);
+    if (params?.scope_id) q.set('scope_id', params.scope_id);
+    const qs = q.toString();
+    return apiFetch<AgentHandoff[]>(`/api/handoffs${qs ? `?${qs}` : ''}`);
+  },
+  createHandoff: (data: Partial<AgentHandoff>) =>
+    apiFetch<AgentHandoff>('/api/handoffs', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+};
