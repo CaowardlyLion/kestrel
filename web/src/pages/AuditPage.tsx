@@ -254,9 +254,9 @@ export const AuditPage: React.FC = () => {
   const totalTokens = usage?.total_tokens ?? totalInput + totalOutput;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <header className="h-14 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+    <div className="h-full min-h-0 flex flex-col overflow-hidden">
+      <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between gap-4">
+        <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1">
           {(
             [
               { id: 'audit', label: 'Audit Log', icon: ScrollText },
@@ -270,10 +270,10 @@ export const AuditPage: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                   tab === item.id
-                    ? 'bg-white dark:bg-zinc-800 shadow-xs text-indigo-600 dark:text-indigo-400'
-                    : 'text-zinc-500'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -290,7 +290,7 @@ export const AuditPage: React.FC = () => {
             else if (tab === 'mcp') loadMcp();
             else loadWorkflows();
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+          className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium text-zinc-600 dark:text-zinc-300 transition-all duration-150 active:scale-[0.98] cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           Refresh
@@ -298,19 +298,19 @@ export const AuditPage: React.FC = () => {
       </header>
 
       {errorMsg && (
-        <div className="mx-6 mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-500">
+        <div className="mx-6 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-500">
           {errorMsg}
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto p-6">
         {tab === 'audit' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs"
+                className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               >
                 <option value="">All categories</option>
                 {categories.map((c) => (
@@ -323,13 +323,13 @@ export const AuditPage: React.FC = () => {
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder="Filter by action, actor, or target…"
-                className="flex-1 min-w-56 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs"
+                className="flex-1 min-w-56 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
             </div>
 
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
               <table className="w-full text-xs">
-                <thead className="bg-zinc-100 dark:bg-zinc-950/70 text-zinc-500">
+                <thead className="bg-black/[0.03] dark:bg-white/[0.03] text-zinc-500 border-b border-black/[0.06] dark:border-white/[0.06]">
                   <tr>
                     <th className="text-left px-4 py-2.5 font-medium">Time</th>
                     <th className="text-left px-4 py-2.5 font-medium">Category</th>
@@ -338,7 +338,7 @@ export const AuditPage: React.FC = () => {
                     <th className="text-left px-4 py-2.5 font-medium">Target</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                <tbody className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                   {loadingAudit ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
@@ -353,12 +353,15 @@ export const AuditPage: React.FC = () => {
                     </tr>
                   ) : (
                     filteredEntries.map((entry) => (
-                      <tr key={entry.id}>
+                      <tr
+                        key={entry.id}
+                        className="transition-all duration-150 hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+                      >
                         <td className="px-4 py-2.5 text-zinc-400 whitespace-nowrap">
                           {new Date(entry.created_at).toLocaleString()}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-500 text-[10px] font-semibold uppercase">
+                          <span className="px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-800 dark:text-zinc-200 text-[10px] font-semibold uppercase">
                             {entry.category}
                           </span>
                         </td>
@@ -383,19 +386,19 @@ export const AuditPage: React.FC = () => {
         {tab === 'usage' && (
           <div className="space-y-6 max-w-4xl">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-4">
                 <div className="text-xs text-zinc-500">Total Tokens</div>
                 <div className="text-2xl font-semibold mt-1 font-mono">
                   {loadingUsage ? '…' : totalTokens.toLocaleString()}
                 </div>
               </div>
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-4">
                 <div className="text-xs text-zinc-500">Input Tokens</div>
-                <div className="text-2xl font-semibold mt-1 font-mono text-indigo-500">
+                <div className="text-2xl font-semibold mt-1 font-mono text-zinc-900 dark:text-white">
                   {loadingUsage ? '…' : totalInput.toLocaleString()}
                 </div>
               </div>
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-4">
                 <div className="text-xs text-zinc-500">Output Tokens</div>
                 <div className="text-2xl font-semibold mt-1 font-mono text-emerald-500">
                   {loadingUsage ? '…' : totalOutput.toLocaleString()}
@@ -403,9 +406,9 @@ export const AuditPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
               <table className="w-full text-xs">
-                <thead className="bg-zinc-100 dark:bg-zinc-950/70 text-zinc-500">
+                <thead className="bg-black/[0.03] dark:bg-white/[0.03] text-zinc-500 border-b border-black/[0.06] dark:border-white/[0.06]">
                   <tr>
                     <th className="text-left px-4 py-2.5 font-medium">Provider</th>
                     <th className="text-left px-4 py-2.5 font-medium">Model</th>
@@ -414,7 +417,7 @@ export const AuditPage: React.FC = () => {
                     <th className="text-right px-4 py-2.5 font-medium">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                <tbody className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                   {usageRows.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
@@ -423,7 +426,10 @@ export const AuditPage: React.FC = () => {
                     </tr>
                   ) : (
                     usageRows.map((row, idx) => (
-                      <tr key={`${row.provider}-${row.model}-${idx}`}>
+                      <tr
+                        key={`${row.provider}-${row.model}-${idx}`}
+                        className="transition-all duration-150 hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+                      >
                         <td className="px-4 py-2.5 font-medium">{row.provider}</td>
                         <td className="px-4 py-2.5 font-mono text-zinc-500">
                           {row.model}
@@ -450,7 +456,7 @@ export const AuditPage: React.FC = () => {
           <div className="space-y-6 max-w-4xl">
             <form
               onSubmit={handleAddMcpServer}
-              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3"
+              className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3"
             >
               <h3 className="text-xs font-semibold">Connect External MCP Server</h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -461,7 +467,7 @@ export const AuditPage: React.FC = () => {
                     setNewServer({ ...newServer, name: e.target.value })
                   }
                   placeholder="Server name (e.g. filesystem)"
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <input
                   required
@@ -470,7 +476,7 @@ export const AuditPage: React.FC = () => {
                     setNewServer({ ...newServer, command: e.target.value })
                   }
                   placeholder="Command (e.g. npx)"
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs font-mono"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <input
                   value={newServer.argsText}
@@ -478,12 +484,12 @@ export const AuditPage: React.FC = () => {
                     setNewServer({ ...newServer, argsText: e.target.value })
                   }
                   placeholder="Args (space-separated)"
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs font-mono"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add MCP Server
@@ -491,7 +497,7 @@ export const AuditPage: React.FC = () => {
             </form>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                   Configured Servers ({mcpServers.length})
                 </h3>
@@ -500,13 +506,13 @@ export const AuditPage: React.FC = () => {
                 ) : mcpServers.length === 0 ? (
                   <p className="text-xs text-zinc-500">No MCP servers configured.</p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06]">
                     {mcpServers.map((srv) => {
                       const serverKey = srv.id || srv.name;
                       return (
                         <div
                           key={serverKey}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+                          className="flex items-center justify-between gap-2 py-2.5 text-xs"
                         >
                           <div className="min-w-0">
                             <div className="font-medium">{srv.name}</div>
@@ -516,7 +522,7 @@ export const AuditPage: React.FC = () => {
                           </div>
                           <button
                             onClick={() => handleDeleteMcpServer(serverKey)}
-                            className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                            className="p-1 text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
                             title="Disconnect & remove"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -528,21 +534,21 @@ export const AuditPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                   Discovered Tools ({mcpTools.length})
                 </h3>
                 {mcpTools.length === 0 ? (
                   <p className="text-xs text-zinc-500">No external tools discovered.</p>
                 ) : (
-                  <div className="space-y-2 max-h-80 overflow-y-auto">
+                  <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06] max-h-80 overflow-y-auto">
                     {mcpTools.map((t) => (
                       <div
                         key={t.full_name}
-                        className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs space-y-0.5"
+                        className="py-2.5 text-xs space-y-0.5"
                       >
                         <div className="flex items-center gap-2">
-                          <Wrench className="w-3 h-3 text-indigo-500" />
+                          <Wrench className="w-3 h-3 text-zinc-600 dark:text-zinc-300" />
                           <span className="font-mono font-medium">{t.full_name}</span>
                           <span className="text-[10px] text-zinc-400">
                             ({t.server_name})
@@ -564,7 +570,7 @@ export const AuditPage: React.FC = () => {
           <div className="space-y-6 max-w-4xl">
             <form
               onSubmit={handleCreateWorkflow}
-              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3"
+              className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3"
             >
               <h3 className="text-xs font-semibold">Create Workflow</h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -575,7 +581,7 @@ export const AuditPage: React.FC = () => {
                     setNewWorkflow({ ...newWorkflow, name: e.target.value })
                   }
                   placeholder="Workflow name"
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <input
                   value={newWorkflow.description}
@@ -583,14 +589,14 @@ export const AuditPage: React.FC = () => {
                     setNewWorkflow({ ...newWorkflow, description: e.target.value })
                   }
                   placeholder="Description (optional)"
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <select
                   value={newWorkflow.agent_id}
                   onChange={(e) =>
                     setNewWorkflow({ ...newWorkflow, agent_id: e.target.value })
                   }
-                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                  className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 >
                   {agents.length === 0 && <option value="">Default Agent</option>}
                   {agents.map((a) => (
@@ -608,11 +614,11 @@ export const AuditPage: React.FC = () => {
                   setNewWorkflow({ ...newWorkflow, prompt: e.target.value })
                 }
                 placeholder="Initial prompt step…"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs font-mono"
+                className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Create Workflow
@@ -620,9 +626,9 @@ export const AuditPage: React.FC = () => {
             </form>
 
             {lastRun && (
-              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-2 text-xs">
+              <div className="rounded-2xl backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04] p-4 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-indigo-500">
+                  <span className="font-semibold text-zinc-900 dark:text-white">
                     Last Run ({lastRun.status})
                   </span>
                   <span className="text-[11px] text-zinc-400">
@@ -632,31 +638,31 @@ export const AuditPage: React.FC = () => {
                   </span>
                 </div>
                 {lastRun.error && (
-                  <p className="text-red-500 font-mono">{lastRun.error}</p>
+                  <p className="text-rose-500 font-mono">{lastRun.error}</p>
                 )}
                 {lastRun.outputs && Object.keys(lastRun.outputs).length > 0 && (
-                  <pre className="text-[11px] font-mono bg-zinc-950 text-zinc-200 p-2.5 rounded-lg overflow-x-auto">
+                  <pre className="text-[11px] font-mono bg-zinc-950/90 text-zinc-200 p-3 rounded-xl overflow-x-auto">
                     {JSON.stringify(lastRun.outputs, null, 2)}
                   </pre>
                 )}
               </div>
             )}
 
-            <div className="space-y-2.5">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
               {loadingWorkflows ? (
-                <p className="text-xs text-zinc-500">Loading workflows…</p>
+                <p className="p-5 text-xs text-zinc-500">Loading workflows…</p>
               ) : workflows.length === 0 ? (
-                <p className="text-xs text-zinc-500">No workflows defined yet.</p>
+                <p className="p-5 text-xs text-zinc-500">No workflows defined yet.</p>
               ) : (
                 workflows.map((wf) => (
                   <div
                     key={wf.id}
-                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex items-center justify-between gap-4"
+                    className="p-4 flex items-center justify-between gap-4 transition-all duration-150 hover:bg-black/[0.015] dark:hover:bg-white/[0.02]"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">{wf.name}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-zinc-500">
                           {wf.nodes?.length ?? 0} nodes
                         </span>
                       </div>
@@ -668,7 +674,7 @@ export const AuditPage: React.FC = () => {
                       <button
                         onClick={() => handleRunWorkflow(wf.id)}
                         disabled={runningWorkflowId === wf.id}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                        className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                       >
                         {runningWorkflowId === wf.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -679,7 +685,7 @@ export const AuditPage: React.FC = () => {
                       </button>
                       <button
                         onClick={() => handleDeleteWorkflow(wf.id)}
-                        className="p-1.5 text-zinc-400 hover:text-red-500 cursor-pointer"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
                         title="Delete workflow"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

@@ -123,20 +123,20 @@ export const MeetingsPage: React.FC = () => {
     id ? projects.find((p) => p.id === id)?.name || id : null;
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full min-h-0 flex overflow-hidden">
       {/* Left Meeting List */}
-      <aside className="w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 flex flex-col">
-        <div className="p-3 border-b border-zinc-200 dark:border-zinc-800/80">
+      <aside className="w-64 shrink-0 border-r border-black/[0.06] dark:border-white/[0.06] bg-white/40 dark:bg-white/[0.02] backdrop-blur-xl flex flex-col min-h-0">
+        <div className="p-3 border-b border-black/[0.06] dark:border-white/[0.06]">
           <button
             onClick={() => setCreateOpen(true)}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 px-3 cursor-pointer"
+            className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium px-3 transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Meeting
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
           {meetings.length === 0 ? (
             <p className="text-xs text-zinc-500 px-3 py-4">
               No meetings yet.
@@ -146,10 +146,10 @@ export const MeetingsPage: React.FC = () => {
               <div
                 key={m.id}
                 onClick={() => setSelectedId(m.id)}
-                className={`group flex items-center justify-between px-3 py-2.5 rounded-lg text-xs cursor-pointer ${
+                className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
                   m.id === selectedId
-                    ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 font-medium'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/50'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-medium'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
                 }`}
               >
                 <div className="min-w-0">
@@ -167,7 +167,7 @@ export const MeetingsPage: React.FC = () => {
                     e.stopPropagation();
                     handleDelete(m.id);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 cursor-pointer"
+                  className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-500 transition-all duration-150 cursor-pointer"
                   title="Delete meeting"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -184,17 +184,17 @@ export const MeetingsPage: React.FC = () => {
           Select or create a multi-agent meeting.
         </div>
       ) : (
-        <div className="flex-1 min-w-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
           {/* Transcript + Round Runner */}
-          <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            <header className="shrink-0 px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-4">
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="text-sm font-semibold truncate">
                     {activeMeeting.title}
                   </h1>
                   {activeMeeting.project_id && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-700 dark:text-zinc-200">
                       {projectNameById(activeMeeting.project_id)}
                     </span>
                   )}
@@ -210,7 +210,7 @@ export const MeetingsPage: React.FC = () => {
                 {(activeMeeting.participant_ids || []).map((pid) => (
                   <span
                     key={pid}
-                    className="text-[11px] px-2 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300"
+                    className="text-[11px] px-2.5 py-0.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] text-zinc-700 dark:text-zinc-300"
                   >
                     {agentNameById(pid)}
                   </span>
@@ -218,66 +218,66 @@ export const MeetingsPage: React.FC = () => {
               </div>
             </header>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6">
               {(!activeMeeting.messages || activeMeeting.messages.length === 0) ? (
                 <div className="text-center py-16 text-xs text-zinc-500">
                   No messages yet. Enter a prompt below and click "Run Round" to have each participating agent respond in sequence.
                 </div>
               ) : (
-                activeMeeting.messages.map((msg) => {
-                  const isUser = msg.speaker_type === 'user';
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`rounded-xl border p-4 space-y-1.5 ${
-                        isUser
-                          ? 'border-indigo-500/30 bg-indigo-500/8'
-                          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold flex items-center gap-1.5">
-                          {isUser ? (
-                            <User className="w-3.5 h-3.5 text-indigo-500" />
-                          ) : (
-                            <Bot className="w-3.5 h-3.5 text-emerald-500" />
-                          )}
-                          {msg.agent_name || (isUser ? 'You' : 'Agent')}
-                        </span>
-                        <span className="text-[10px] text-zinc-400">
-                          {new Date(msg.created_at).toLocaleTimeString()}
-                        </span>
+                <div className="max-w-3xl mx-auto divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+                  {activeMeeting.messages.map((msg) => {
+                    const isUser = msg.speaker_type === 'user';
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`py-4 space-y-1.5 ${
+                          isUser ? 'px-4 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold flex items-center gap-1.5">
+                            {isUser ? (
+                              <User className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
+                            ) : (
+                              <Bot className="w-3.5 h-3.5 text-emerald-500" />
+                            )}
+                            {msg.agent_name || (isUser ? 'You' : 'Agent')}
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            {new Date(msg.created_at).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                          {msg.content}
+                        </p>
                       </div>
-                      <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap">
-                        {msg.content}
-                      </p>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
             </div>
 
             {roundError && (
-              <div className="mx-6 mb-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+              <div className="mx-6 mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
                 {roundError}
               </div>
             )}
 
             <form
               onSubmit={handleRunRound}
-              className="shrink-0 p-4 border-t border-zinc-200 dark:border-zinc-800/80 flex items-center gap-2"
+              className="shrink-0 p-4 border-t border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center gap-2"
             >
               <input
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Ask the room a question or propose a topic for this round…"
                 disabled={runningRound}
-                className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+                className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
               <button
                 type="submit"
                 disabled={runningRound || !prompt.trim()}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+                className="h-9 flex items-center gap-1.5 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
               >
                 <Play className="w-3.5 h-3.5" />
                 {runningRound ? 'Running Round…' : 'Run Round'}
@@ -286,7 +286,7 @@ export const MeetingsPage: React.FC = () => {
           </div>
 
           {/* Right Panel: Extracted Decisions */}
-          <aside className="w-80 shrink-0 border-l border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 overflow-y-auto p-4 space-y-3">
+          <aside className="w-80 shrink-0 border-l border-black/[0.06] dark:border-white/[0.06] bg-white/40 dark:bg-white/[0.02] backdrop-blur-xl overflow-y-auto p-4 space-y-3 min-h-0">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
@@ -302,7 +302,7 @@ export const MeetingsPage: React.FC = () => {
                 Decisions and action items from agent replies will appear here after running a round.
               </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] rounded-2xl border border-black/[0.07] dark:border-white/[0.08] bg-white/50 dark:bg-white/[0.03] overflow-hidden">
                 {activeMeeting.decisions.map((d) => {
                   const promoted = Boolean(d.task_id) || d.status === 'promoted';
                   const selectedAgent =
@@ -313,9 +313,9 @@ export const MeetingsPage: React.FC = () => {
                   return (
                     <div
                       key={d.id}
-                      className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 space-y-2 text-xs"
+                      className="p-3.5 space-y-2.5 text-xs transition-all duration-150"
                     >
-                      <p className="text-zinc-800 dark:text-zinc-200">
+                      <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed">
                         {d.text}
                       </p>
 
@@ -326,7 +326,7 @@ export const MeetingsPage: React.FC = () => {
                           </span>
                           <button
                             onClick={() => setActiveView('board')}
-                            className="flex items-center gap-1 text-[11px] text-indigo-500 hover:underline cursor-pointer"
+                            className="flex items-center gap-1 text-[11px] text-zinc-700 dark:text-zinc-200 hover:underline cursor-pointer"
                           >
                             View on Board
                             <ArrowRight className="w-3 h-3" />
@@ -342,7 +342,7 @@ export const MeetingsPage: React.FC = () => {
                                 [d.id]: e.target.value,
                               }))
                             }
-                            className="flex-1 min-w-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2 py-1 text-[11px]"
+                            className="flex-1 min-w-0 h-8 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-white/20"
                           >
                             <option value="">Unassigned</option>
                             {agents.map((a) => (
@@ -354,7 +354,7 @@ export const MeetingsPage: React.FC = () => {
                           <button
                             onClick={() => handlePromoteDecision(d.id)}
                             disabled={promotingId === d.id}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-medium cursor-pointer shrink-0 disabled:opacity-50"
+                            className="h-8 px-2.5 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-[11px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0 disabled:opacity-40"
                           >
                             {promotingId === d.id ? 'Promoting…' : 'Promote to Task'}
                           </button>
@@ -428,20 +428,20 @@ const CreateMeetingModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+        className="w-full max-w-md rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-6 space-y-4 shadow-2xl transition-all duration-150"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">New Multi-Agent Meeting</h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-zinc-400 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -452,7 +452,7 @@ const CreateMeetingModal: React.FC<{
           placeholder="Meeting title (e.g. Architecture Review)"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+          className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
         />
 
         <textarea
@@ -460,13 +460,13 @@ const CreateMeetingModal: React.FC<{
           placeholder="Topic / agenda (optional)"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
         />
 
         <select
           value={projectId}
           onChange={(e) => setProjectId(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+          className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
         >
           <option value="">No project (global)</option>
           {projects.map((p) => (
@@ -491,10 +491,10 @@ const CreateMeetingModal: React.FC<{
                     key={a.id}
                     type="button"
                     onClick={() => toggleAgent(a.id)}
-                    className={`px-2.5 py-1 rounded-full text-xs border cursor-pointer transition-colors ${
+                    className={`h-8 px-3 rounded-full text-xs border cursor-pointer transition-all duration-150 ${
                       active
-                        ? 'border-indigo-500 bg-indigo-500/15 text-indigo-500 font-medium'
-                        : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 hover:border-zinc-400'
+                        ? 'border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.12] text-zinc-950 dark:text-white font-medium'
+                        : 'border-black/[0.08] dark:border-white/[0.1] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
                   >
                     {a.name}
@@ -506,7 +506,7 @@ const CreateMeetingModal: React.FC<{
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
             {error}
           </div>
         )}
@@ -515,14 +515,14 @@ const CreateMeetingModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting || selectedAgents.length === 0}
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+            className="h-9 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
           >
             {submitting ? 'Creating…' : 'Create Meeting'}
           </button>

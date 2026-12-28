@@ -17,11 +17,11 @@ import { useAppStore } from '../stores/appStore';
 const COLUMNS: { id: TaskStatus; label: string; dot: string }[] = [
   { id: 'backlog', label: 'Backlog', dot: 'bg-zinc-400' },
   { id: 'todo', label: 'To Do', dot: 'bg-sky-500' },
-  { id: 'in_progress', label: 'In Progress', dot: 'bg-indigo-500' },
+  { id: 'in_progress', label: 'In Progress', dot: 'bg-zinc-900 dark:bg-white' },
   { id: 'waiting_approval', label: 'Waiting Approval', dot: 'bg-amber-500' },
-  { id: 'blocked', label: 'Blocked', dot: 'bg-orange-500' },
+  { id: 'blocked', label: 'Blocked', dot: 'bg-amber-600' },
   { id: 'done', label: 'Done', dot: 'bg-emerald-500' },
-  { id: 'failed', label: 'Failed', dot: 'bg-red-500' },
+  { id: 'failed', label: 'Failed', dot: 'bg-rose-500' },
 ];
 
 export const BoardPage: React.FC = () => {
@@ -158,11 +158,11 @@ export const BoardPage: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="h-14 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between bg-white/70 dark:bg-zinc-950/70">
+      <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between backdrop-blur-xl bg-white/55 dark:bg-white/[0.02]">
         <div>
-          <h1 className="text-sm font-semibold">Task Board</h1>
+          <h1 className="text-sm font-semibold tracking-tight">Task Board</h1>
           <p className="text-xs text-zinc-500">
             Autonomous tasks, cron schedules &amp; live run logs
           </p>
@@ -172,7 +172,7 @@ export const BoardPage: React.FC = () => {
             setEditingTask(null);
             setModalOpen(true);
           }}
-          className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 cursor-pointer"
+          className="h-9 flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium px-3.5 transition-all duration-150 active:scale-[0.98] cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           New Task
@@ -180,22 +180,22 @@ export const BoardPage: React.FC = () => {
       </header>
 
       {/* Kanban Columns */}
-      <div className="flex-1 overflow-x-auto overflow-y-hidden p-4">
+      <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden p-4">
         {loading ? (
           <div className="h-full flex items-center justify-center text-zinc-500 text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" />
             Loading board…
           </div>
         ) : (
-          <div className="h-full flex gap-3.5 min-w-max">
+          <div className="h-full min-h-0 flex gap-3.5 min-w-max">
             {COLUMNS.map((col) => {
               const colTasks = tasks.filter((t) => t.status === col.id);
               return (
                 <div
                   key={col.id}
-                  className="w-72 h-full flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800/80 bg-zinc-100/60 dark:bg-zinc-900/40"
+                  className="w-72 h-full min-h-0 flex flex-col rounded-2xl backdrop-blur-xl bg-white/50 dark:bg-white/[0.03] border border-black/[0.07] dark:border-white/[0.08]"
                 >
-                  <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between">
+                  <div className="px-3.5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2 text-xs font-semibold">
                       <span className={`w-2 h-2 rounded-full ${col.dot}`} />
                       {col.label}
@@ -205,13 +205,13 @@ export const BoardPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                     {colTasks.map((task) => {
                       const agent = agents.find((a) => a.id === task.agent_id);
                       return (
                         <div
                           key={task.id}
-                          className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 space-y-2 shadow-xs"
+                          className="p-3.5 space-y-2 transition-all duration-150 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-mono text-zinc-400">
@@ -221,7 +221,7 @@ export const BoardPage: React.FC = () => {
                               {Boolean(task.cron_enabled) && task.cron_expr && (
                                 <span
                                   title={`Cron: ${task.cron_expr}`}
-                                  className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500 flex items-center gap-1 font-mono"
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.1] text-zinc-700 dark:text-zinc-300 flex items-center gap-1 font-mono"
                                 >
                                   <Clock className="w-2.5 h-2.5" />
                                   {task.cron_expr}
@@ -232,14 +232,14 @@ export const BoardPage: React.FC = () => {
                                   setEditingTask(task);
                                   setModalOpen(true);
                                 }}
-                                className="p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                                className="p-1 rounded-md text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
                                 title="Edit task"
                               >
                                 <Edit3 className="w-3 h-3" />
                               </button>
                               <button
                                 onClick={() => handleDeleteTask(task.id)}
-                                className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                                className="p-1 rounded-md text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
                                 title="Delete task"
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -257,7 +257,7 @@ export const BoardPage: React.FC = () => {
                             </p>
                           )}
 
-                          <div className="flex items-center justify-between pt-1">
+                          <div className="flex items-center justify-between gap-2 pt-1">
                             <select
                               value={task.status}
                               onChange={(e) =>
@@ -266,7 +266,7 @@ export const BoardPage: React.FC = () => {
                                   e.target.value as TaskStatus,
                                 )
                               }
-                              className="text-[10px] rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-1.5 py-0.5 text-zinc-600 dark:text-zinc-300"
+                              className="h-7 text-[10px] rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.05] px-1.5 text-zinc-600 dark:text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white/20 transition-all duration-150"
                             >
                               {COLUMNS.map((c) => (
                                 <option key={c.id} value={c.id}>
@@ -283,14 +283,14 @@ export const BoardPage: React.FC = () => {
                               )}
                               <button
                                 onClick={() => openRunViewer(task)}
-                                className="p-1 rounded border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/40 dark:bg-white/[0.04] text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
                                 title="View runs"
                               >
                                 <Terminal className="w-3 h-3" />
                               </button>
                               <button
                                 onClick={() => handleRunNow(task)}
-                                className="flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-medium cursor-pointer"
+                                className="h-7 flex items-center gap-1 px-2.5 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-[10px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                               >
                                 <Play className="w-2.5 h-2.5" />
                                 Run
@@ -324,9 +324,9 @@ export const BoardPage: React.FC = () => {
 
       {/* Slide-over Run Viewer */}
       {activeRunTask && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-xl h-full bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 flex flex-col">
-            <div className="h-14 px-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-xl h-full min-h-0 backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border-l border-black/[0.08] dark:border-white/[0.1] flex flex-col">
+            <div className="h-14 shrink-0 px-5 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between">
               <div>
                 <div className="text-xs font-mono text-zinc-400">
                   {activeRunTask.code}
@@ -338,17 +338,17 @@ export const BoardPage: React.FC = () => {
                   sseAbortRef.current?.abort();
                   setActiveRunTask(null);
                 }}
-                className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-all duration-150 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="px-5 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+            <div className="px-5 py-3 shrink-0 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-3">
               <select
                 value={selectedRun?.id || ''}
                 onChange={(e) => selectRun(e.target.value)}
-                className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs flex-1"
+                className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-white/20"
               >
                 {runs.length === 0 && <option value="">No runs yet</option>}
                 {runs.map((r) => (
@@ -363,7 +363,7 @@ export const BoardPage: React.FC = () => {
                   selectedRun.status === 'queued') && (
                   <button
                     onClick={() => handleCancelRun(selectedRun.id)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
+                    className="h-9 flex items-center gap-1 px-3 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     <Ban className="w-3.5 h-3.5" />
                     Cancel
@@ -371,13 +371,13 @@ export const BoardPage: React.FC = () => {
                 )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {selectedRun && (
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-3 text-xs space-y-1">
+                <div className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.03] p-3.5 text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-medium">
                       Status:{' '}
-                      <span className="uppercase font-mono text-indigo-500">
+                      <span className="uppercase font-mono text-zinc-900 dark:text-white">
                         {selectedRun.status}
                       </span>
                     </span>
@@ -391,7 +391,7 @@ export const BoardPage: React.FC = () => {
                     </p>
                   )}
                   {selectedRun.error_text && (
-                    <p className="text-red-500 pt-1">{selectedRun.error_text}</p>
+                    <p className="text-rose-500 pt-1">{selectedRun.error_text}</p>
                   )}
                 </div>
               )}
@@ -401,36 +401,38 @@ export const BoardPage: React.FC = () => {
                   No execution steps recorded yet.
                 </p>
               ) : (
-                steps.map((st) => (
-                  <div
-                    key={st.id}
-                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 text-xs space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-medium">
-                        #{st.step_index} [{st.kind}] {st.name}
-                      </span>
-                      <span className="text-[11px] text-zinc-400">
-                        {st.duration_ms}ms
-                      </span>
-                    </div>
-                    {st.input_json && st.input_json !== '{}' && (
-                      <pre className="font-mono text-[11px] bg-zinc-950 text-zinc-300 p-2 rounded-lg overflow-x-auto max-h-36">
-                        {st.input_json}
-                      </pre>
-                    )}
-                    {st.output_json && st.output_json !== '{}' && (
-                      <pre className="font-mono text-[11px] bg-zinc-950 text-emerald-300 p-2 rounded-lg overflow-x-auto max-h-36">
-                        {st.output_json}
-                      </pre>
-                    )}
-                    {st.error_text && (
-                      <div className="text-red-500 font-mono text-[11px]">
-                        {st.error_text}
+                <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] rounded-xl border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
+                  {steps.map((st) => (
+                    <div
+                      key={st.id}
+                      className="p-3.5 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-medium">
+                          #{st.step_index} [{st.kind}] {st.name}
+                        </span>
+                        <span className="text-[11px] text-zinc-400">
+                          {st.duration_ms}ms
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))
+                      {st.input_json && st.input_json !== '{}' && (
+                        <pre className="font-mono text-[11px] bg-zinc-950/90 text-zinc-300 p-2.5 rounded-lg overflow-x-auto max-h-36">
+                          {st.input_json}
+                        </pre>
+                      )}
+                      {st.output_json && st.output_json !== '{}' && (
+                        <pre className="font-mono text-[11px] bg-zinc-950/90 text-emerald-300 p-2.5 rounded-lg overflow-x-auto max-h-36">
+                          {st.output_json}
+                        </pre>
+                      )}
+                      {st.error_text && (
+                        <div className="text-rose-500 font-mono text-[11px]">
+                          {st.error_text}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -493,13 +495,13 @@ const TaskModal: React.FC<TaskModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-2xl"
+        className="w-full max-w-lg rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-6 space-y-4 shadow-2xl transition-all duration-150"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">
@@ -508,7 +510,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -523,7 +525,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+              className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
             />
           </div>
 
@@ -535,7 +537,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
             />
           </div>
 
@@ -547,7 +549,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               <select
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+                className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               >
                 <option value="">Unassigned</option>
                 {agents.map((a) => (
@@ -565,7 +567,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               <select
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+                className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               >
                 <option value="">None</option>
                 {projects.map((p) => (
@@ -585,7 +587,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+                className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               >
                 {COLUMNS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -605,12 +607,12 @@ const TaskModal: React.FC<TaskModalProps> = ({
                 max={5}
                 value={priority}
                 onChange={(e) => setPriority(Number(e.target.value))}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+                className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
             </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3 space-y-2">
+          <div className="pt-1 space-y-2">
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
@@ -623,7 +625,7 @@ const TaskModal: React.FC<TaskModalProps> = ({
               value={cronExpr}
               onChange={(e) => setCronExpr(e.target.value)}
               placeholder="e.g. 0 9 * * 1-5"
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs font-mono"
+              className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
             />
           </div>
         </div>
@@ -632,14 +634,14 @@ const TaskModal: React.FC<TaskModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             {saving ? 'Saving…' : 'Save Task'}
           </button>

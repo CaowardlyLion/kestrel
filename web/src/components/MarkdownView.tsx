@@ -19,7 +19,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
         remarkPlugins={[remarkGfm]}
         components={{
           pre: ({ children }) => (
-            <pre className="bg-zinc-900 text-zinc-100 dark:bg-zinc-950 dark:text-zinc-100 border border-zinc-800 overflow-x-auto">
+            <pre className="bg-zinc-900/95 dark:bg-black/45 text-zinc-100 border border-black/5 dark:border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] overflow-x-auto">
               {children}
             </pre>
           ),
@@ -34,7 +34,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
             }
             return (
               <code
-                className="bg-zinc-200/80 dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300"
+                className="bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-100"
                 {...props}
               >
                 {children}
@@ -46,7 +46,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
               href={href}
               target="_blank"
               rel="noreferrer"
-              className="text-indigo-600 dark:text-indigo-400 underline underline-offset-2 hover:text-indigo-500"
+              className="text-zinc-900 dark:text-zinc-100 underline decoration-zinc-400 dark:decoration-zinc-500 underline-offset-3 hover:decoration-zinc-900 dark:hover:decoration-white transition-colors"
             >
               {children}
             </a>

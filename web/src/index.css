@@ -5,22 +5,160 @@
 @layer base {
   :root {
     color-scheme: light;
+    --bg-canvas: #f5f6f8;
+    --bg-mesh-1: rgba(212, 218, 228, 0.55);
+    --bg-mesh-2: rgba(228, 231, 237, 0.6);
+    --bg-mesh-3: rgba(200, 206, 218, 0.35);
+    --scrollbar-thumb: rgba(113, 113, 122, 0.28);
+    --scrollbar-thumb-hover: rgba(113, 113, 122, 0.52);
   }
 
   html.dark {
     color-scheme: dark;
+    --bg-canvas: #090a0d;
+    --bg-mesh-1: rgba(255, 255, 255, 0.045);
+    --bg-mesh-2: rgba(161, 161, 170, 0.035);
+    --bg-mesh-3: rgba(228, 228, 231, 0.025);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: var(--bg-canvas);
   }
 
   code, pre, kbd, .font-mono {
     font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
+
+  ::selection {
+    background: rgba(24, 24, 27, 0.14);
+    color: inherit;
+  }
+
+  html.dark ::selection {
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+  }
 }
 
-/* Custom sleek scrollbars */
+/* Ambient depth canvas so Liquid Glass surfaces refract real light & contrast */
+.bg-canvas {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 60% at 12% 8%, var(--bg-mesh-1), transparent 65%),
+    radial-gradient(ellipse 65% 55% at 88% 18%, var(--bg-mesh-2), transparent 60%),
+    radial-gradient(ellipse 75% 60% at 52% 96%, var(--bg-mesh-3), transparent 65%);
+}
+
+/* Liquid Glass surfaces */
+.glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 4px 24px -4px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .glass {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 32px -8px rgba(0, 0, 0, 0.45);
+}
+
+.glass-elevated {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 20px 50px -12px rgba(15, 23, 42, 0.16),
+    0 4px 16px -4px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .glass-elevated {
+  background: rgba(18, 20, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 24px 64px -12px rgba(0, 0, 0, 0.72),
+    0 4px 20px -4px rgba(0, 0, 0, 0.4);
+}
+
+.glass-subtle {
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+html.dark .glass-subtle {
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Smooth entrance animations */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slide-up {
+  animation: slide-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-scale-in {
+  animation: scale-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Unobtrusive thin scrollbars — thumb visible on hover only */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -31,27 +169,45 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.35);
+  background: transparent;
   border-radius: 9999px;
+  transition: background-color 150ms ease;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.6);
+  background: var(--scrollbar-thumb-hover);
 }
 
-/* Markdown prose adjustments */
+.scrollbar-stable {
+  scrollbar-gutter: stable;
+}
+
+/* Editorial markdown prose */
 .kestrel-prose {
-  font-size: 0.875rem;
-  line-height: 1.6;
+  font-size: 0.9rem;
+  line-height: 1.7;
+  letter-spacing: -0.005em;
+}
+
+.kestrel-prose > *:first-child {
+  margin-top: 0;
+}
+
+.kestrel-prose > *:last-child {
+  margin-bottom: 0;
 }
 
 .kestrel-prose p + p {
-  margin-top: 0.65rem;
+  margin-top: 0.85rem;
 }
 
 .kestrel-prose ul, .kestrel-prose ol {
-  margin-top: 0.5rem;
-  margin-bottom: 0.5rem;
+  margin-top: 0.65rem;
+  margin-bottom: 0.65rem;
   padding-left: 1.35rem;
 }
 
@@ -64,50 +220,71 @@
 }
 
 .kestrel-prose li + li {
-  margin-top: 0.2rem;
+  margin-top: 0.3rem;
 }
 
 .kestrel-prose h1, .kestrel-prose h2, .kestrel-prose h3, .kestrel-prose h4 {
   font-weight: 600;
-  margin-top: 1rem;
-  margin-bottom: 0.4rem;
+  letter-spacing: -0.015em;
+  margin-top: 1.35rem;
+  margin-bottom: 0.5rem;
 }
 
-.kestrel-prose h1 { font-size: 1.15rem; }
-.kestrel-prose h2 { font-size: 1.05rem; }
-.kestrel-prose h3 { font-size: 0.95rem; }
+.kestrel-prose h1 { font-size: 1.2rem; line-height: 1.35; }
+.kestrel-prose h2 { font-size: 1.08rem; line-height: 1.4; }
+.kestrel-prose h3 { font-size: 0.96rem; line-height: 1.45; }
 
 .kestrel-prose pre {
-  margin: 0.65rem 0;
-  padding: 0.75rem 0.9rem;
-  border-radius: 0.5rem;
+  margin: 0.9rem 0;
+  padding: 0.9rem 1.05rem;
+  border-radius: 0.75rem;
   overflow-x: auto;
   font-size: 0.8rem;
-  line-height: 1.45;
+  line-height: 1.55;
 }
 
 .kestrel-prose :not(pre) > code {
-  padding: 0.12rem 0.35rem;
-  border-radius: 0.25rem;
-  font-size: 0.8em;
+  padding: 0.14rem 0.38rem;
+  border-radius: 0.35rem;
+  font-size: 0.82em;
+  font-weight: 500;
 }
 
 .kestrel-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.65rem 0;
-  font-size: 0.8rem;
+  margin: 0.9rem 0;
+  font-size: 0.825rem;
 }
 
 .kestrel-prose th, .kestrel-prose td {
-  padding: 0.4rem 0.6rem;
-  border: 1px solid rgba(113, 113, 122, 0.25);
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid rgba(113, 113, 122, 0.16);
   text-align: left;
 }
 
+.kestrel-prose th {
+  font-weight: 600;
+  border-bottom: 1px solid rgba(113, 113, 122, 0.28);
+}
+
+.kestrel-prose tr:last-child td {
+  border-bottom: none;
+}
+
 .kestrel-prose blockquote {
-  border-left: 3px solid rgba(99, 102, 241, 0.5);
-  padding-left: 0.75rem;
-  margin: 0.6rem 0;
-  opacity: 0.85;
+  border-left: 2px solid rgba(113, 113, 122, 0.38);
+  padding-left: 0.95rem;
+  margin: 0.85rem 0;
+  opacity: 0.82;
+}
+
+html.dark .kestrel-prose blockquote {
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+
+.kestrel-prose hr {
+  border: none;
+  border-top: 1px solid rgba(113, 113, 122, 0.2);
+  margin: 1.25rem 0;
 }

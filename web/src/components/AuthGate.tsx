@@ -21,9 +21,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
 
   if (authState === 'checking') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div className="min-h-screen flex items-center justify-center bg-canvas text-zinc-900 dark:text-zinc-100">
+        <div className="flex flex-col items-center gap-3 animate-fade-in">
+          <Loader2 className="w-6 h-6 animate-spin text-zinc-700 dark:text-zinc-300" />
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             Connecting to Kestrel…
           </p>
@@ -69,14 +69,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
   const errorText = localError || authError;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/90 p-7 shadow-xl">
+    <div className="min-h-screen flex items-center justify-center bg-canvas px-4">
+      <div className="w-full max-w-sm rounded-2xl glass-elevated p-7 animate-scale-in">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500">
+          <div className="w-10 h-10 rounded-xl bg-zinc-900 text-white dark:bg-white/10 dark:text-white border border-black/10 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] flex items-center justify-center">
             <Feather className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            <h1 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
               Kestrel
             </h1>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -93,7 +93,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
             </>
           ) : (
             <>
-              <Lock className="w-4 h-4 text-indigo-500" />
+              <Lock className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
               Sign In
             </>
           )}
@@ -106,7 +106,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
-            <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+            <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
               Password
             </label>
             <input
@@ -115,13 +115,13 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={isSetup ? 'Create a strong password' : '••••••••'}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+              className="w-full rounded-xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900/40 dark:focus:border-white/30 focus:ring-2 focus:ring-zinc-900/10 dark:focus:ring-white/15 transition-all"
             />
           </div>
 
           {isSetup && (
             <div>
-              <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+              <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
                 Confirm Password
               </label>
               <input
@@ -129,13 +129,13 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 placeholder="Confirm password"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                className="w-full rounded-xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900/40 dark:focus:border-white/30 focus:ring-2 focus:ring-zinc-900/10 dark:focus:ring-white/15 transition-all"
               />
             </div>
           )}
 
           {errorText && (
-            <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+            <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2 text-xs text-red-600 dark:text-red-400">
               {errorText}
             </div>
           )}
@@ -143,7 +143,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium py-2 px-4 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 disabled:opacity-50 text-sm font-medium py-2.5 px-4 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {isSetup ? 'Initialize Kestrel' : 'Unlock Workbench'}

@@ -279,12 +279,12 @@ export const MemoryPage: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full min-h-0 flex overflow-hidden">
       {/* Main Memory Explorer */}
-      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <header className="h-14 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-4">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0 overflow-x-auto">
-            <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1 shrink-0">
+            <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1 shrink-0">
               {(
                 [
                   { id: 'active', label: 'Active' },
@@ -296,10 +296,10 @@ export const MemoryPage: React.FC = () => {
                 <button
                   key={t.id}
                   onClick={() => setSubTab(t.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                     subTab === t.id
-                      ? 'bg-white dark:bg-zinc-800 shadow-xs text-indigo-600 dark:text-indigo-400'
-                      : 'text-zinc-500'
+                      ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   {t.label}
@@ -308,15 +308,15 @@ export const MemoryPage: React.FC = () => {
             </div>
 
             {subTab === 'active' && (
-              <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1 shrink-0">
+              <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1 shrink-0">
                 {DRAWERS.map((d) => (
                   <button
                     key={d.id}
                     onClick={() => setDrawer(d.id)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                    className={`h-7 px-2.5 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                       drawer === d.id
-                        ? 'bg-white dark:bg-zinc-800 shadow-xs'
-                        : 'text-zinc-500'
+                        ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
                   >
                     {d.label}
@@ -326,18 +326,18 @@ export const MemoryPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={handleRunNightSummary}
               disabled={runningNight}
-              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium px-3 py-1.5 cursor-pointer disabled:opacity-50"
+              className="h-9 flex items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium px-3 transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
             >
-              <Moon className="w-3.5 h-3.5 text-indigo-500" />
+              <Moon className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
               {runningNight ? 'Running…' : 'Run Night Summary'}
             </button>
             <button
               onClick={() => setImportOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium px-3 py-1.5 cursor-pointer"
+              className="h-9 flex items-center gap-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium px-3 transition-all duration-150 active:scale-[0.98] cursor-pointer"
             >
               <FileUp className="w-3.5 h-3.5 text-emerald-500" />
               Import Notes
@@ -347,7 +347,7 @@ export const MemoryPage: React.FC = () => {
                 setEditingMemory(null);
                 setCreateOpen(true);
               }}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 cursor-pointer"
+              className="h-9 flex items-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium px-3.5 transition-all duration-150 active:scale-[0.98] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Memory
@@ -356,12 +356,12 @@ export const MemoryPage: React.FC = () => {
         </header>
 
         {(nightReport || nightError) && (
-          <div className="px-6 py-2 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-between text-xs">
+          <div className="px-6 py-2 border-b border-black/[0.06] dark:border-white/[0.06] bg-black/[0.02] dark:bg-white/[0.02] flex items-center justify-between text-xs shrink-0">
             {nightError ? (
-              <span className="text-red-500">{nightError}</span>
+              <span className="text-rose-500">{nightError}</span>
             ) : nightReport ? (
               <div className="flex items-center gap-4 text-zinc-600 dark:text-zinc-300">
-                <span className="font-medium text-indigo-500">
+                <span className="font-medium text-zinc-900 dark:text-white">
                   Last Night Summary
                 </span>
                 <span>Projects indexed: {nightReport.projects_indexed}</span>
@@ -381,7 +381,7 @@ export const MemoryPage: React.FC = () => {
         {subTab === 'active' && (
           <form
             onSubmit={handleSearch}
-            className="px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center gap-2"
+            className="px-6 py-3 shrink-0 border-b border-black/[0.06] dark:border-white/[0.06] flex items-center gap-2"
           >
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -389,12 +389,12 @@ export const MemoryPage: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Hybrid semantic + keyword memory search…"
-                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 pl-9 pr-3 py-1.5 text-xs"
+                className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] pl-9 pr-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
             </div>
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 cursor-pointer"
             >
               Search
             </button>
@@ -403,140 +403,144 @@ export const MemoryPage: React.FC = () => {
 
         {/* Sub-tab Body */}
         {subTab === 'active' && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-6">
             {memories.length === 0 ? (
               <div className="text-center py-16 text-xs text-zinc-500">
                 No memories found in this drawer.
               </div>
             ) : (
-              memories.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
-                        {m.drawer_kind}
-                      </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                        {m.layer}
-                      </span>
-                      {m.topic_key && (
-                        <span className="text-xs font-mono text-zinc-400">
-                          #{m.topic_key}
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
+                {memories.map((m) => (
+                  <div
+                    key={m.id}
+                    className="p-4 space-y-2 transition-all duration-150 hover:bg-black/[0.015] dark:hover:bg-white/[0.02]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-800 dark:text-zinc-200">
+                          {m.drawer_kind}
                         </span>
-                      )}
-                      <span className="text-[10px] text-zinc-400">
-                        v{m.version} · imp {m.importance} · {m.trust}
-                      </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] text-zinc-500">
+                          {m.layer}
+                        </span>
+                        {m.topic_key && (
+                          <span className="text-xs font-mono text-zinc-400">
+                            #{m.topic_key}
+                          </span>
+                        )}
+                        <span className="text-[10px] text-zinc-400">
+                          v{m.version} · imp {m.importance} · {m.trust}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => openWhere(m)}
+                          className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
+                          title="Provenance"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openVersions(m)}
+                          className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
+                          title="Version history"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setEditingMemory(m);
+                            setCreateOpen(true);
+                          }}
+                          className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMemory(m.id)}
+                          className="p-1 text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => openWhere(m)}
-                        className="p-1 text-zinc-400 hover:text-indigo-400 cursor-pointer"
-                        title="Provenance"
-                      >
-                        <MapPin className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => openVersions(m)}
-                        className="p-1 text-zinc-400 hover:text-indigo-400 cursor-pointer"
-                        title="Version history"
-                      >
-                        <History className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEditingMemory(m);
-                          setCreateOpen(true);
-                        }}
-                        className="p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                        title="Edit"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteMemory(m.id)}
-                        className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                      {m.content}
+                    </p>
                   </div>
-
-                  <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap">
-                    {m.content}
-                  </p>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         )}
 
         {subTab === 'trash' && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-6">
             {trashMemories.length === 0 ? (
               <div className="text-center py-16 text-xs text-zinc-500">
                 Trash is empty.
               </div>
             ) : (
-              trashMemories.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-500">
-                        {m.drawer_kind}
-                      </span>
-                      {m.topic_key && (
-                        <span className="text-xs font-mono text-zinc-400">
-                          #{m.topic_key}
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
+                {trashMemories.map((m) => (
+                  <div
+                    key={m.id}
+                    className="p-4 space-y-2 transition-all duration-150"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-600 dark:text-zinc-300">
+                          {m.drawer_kind}
                         </span>
-                      )}
+                        {m.topic_key && (
+                          <span className="text-xs font-mono text-zinc-400">
+                            #{m.topic_key}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleRestoreMemory(m.id)}
+                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 text-xs font-medium transition-all duration-150 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Restore
+                        </button>
+                        <button
+                          onClick={() => handlePurgeMemory(m.id)}
+                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-rose-600/15 hover:bg-rose-600/25 text-rose-600 dark:text-rose-400 text-xs font-medium transition-all duration-150 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Purge
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleRestoreMemory(m.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 text-xs font-medium cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        Restore
-                      </button>
-                      <button
-                        onClick={() => handlePurgeMemory(m.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600/15 hover:bg-red-600/25 text-red-600 dark:text-red-400 text-xs font-medium cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        Purge
-                      </button>
-                    </div>
+                    <p className="text-sm text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                      {m.content}
+                    </p>
                   </div>
-                  <p className="text-sm text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
-                    {m.content}
-                  </p>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         )}
 
         {subTab === 'questions' && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
             <form onSubmit={handleCreateQuestion} className="flex gap-2">
               <input
                 value={newQuestion}
                 onChange={(e) => setNewQuestion(e.target.value)}
                 placeholder="Record an open question to resolve later…"
-                className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs"
+                className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                className="h-9 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
               >
                 Add Question
               </button>
@@ -547,12 +551,9 @@ export const MemoryPage: React.FC = () => {
                 No open questions.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
                 {questions.map((q) => (
-                  <div
-                    key={q.id}
-                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2.5"
-                  >
+                  <div key={q.id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start gap-2">
                         <HelpCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
@@ -574,13 +575,13 @@ export const MemoryPage: React.FC = () => {
                           }))
                         }
                         placeholder="Type answer to save as verified memory…"
-                        className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                        className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                       <button
                         type="button"
                         onClick={() => handleAnswerQuestion(q.id)}
                         disabled={!(questionAnswers[q.id] || '').trim()}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                        className="h-9 inline-flex items-center gap-1 px-3 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium transition-all duration-150 cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" />
                         Save Fact
@@ -594,10 +595,10 @@ export const MemoryPage: React.FC = () => {
         )}
 
         {subTab === 'graph' && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
             <div className="flex items-center gap-4 text-xs text-zinc-500">
               <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-300">
-                <Share2 className="w-3.5 h-3.5 text-indigo-500" />
+                <Share2 className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                 Memory Knowledge Graph
               </span>
               <span>Nodes: {graphData?.nodes?.length ?? 0}</span>
@@ -610,7 +611,7 @@ export const MemoryPage: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2.5">
+                <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                     Nodes ({graphData.nodes.length})
                   </h3>
@@ -621,7 +622,7 @@ export const MemoryPage: React.FC = () => {
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs ${
                           n.type === 'entity'
                             ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                            : 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-800 dark:text-zinc-200'
                         }`}
                       >
                         <span className="text-[10px] uppercase opacity-75">
@@ -633,18 +634,18 @@ export const MemoryPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2.5">
+                <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                     Linked Edges ({graphData.edges.length})
                   </h3>
-                  <div className="space-y-1.5 max-h-96 overflow-y-auto">
+                  <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06] max-h-96 overflow-y-auto">
                     {graphData.edges.map((e) => (
                       <div
                         key={e.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 py-2 text-xs"
                       >
                         <div className="flex items-center gap-1.5 min-w-0 font-mono">
-                          <span className="truncate text-indigo-500">{e.source}</span>
+                          <span className="truncate text-zinc-900 dark:text-zinc-100">{e.source}</span>
                           <span className="text-zinc-400">—[{e.relation}]→</span>
                           <span className="truncate text-emerald-500">{e.target}</span>
                         </div>
@@ -662,10 +663,10 @@ export const MemoryPage: React.FC = () => {
       </div>
 
       {/* Right Panel: Pinned Facts & Handoffs */}
-      <aside className="w-80 shrink-0 border-l border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 overflow-y-auto p-4 space-y-6">
+      <aside className="w-80 shrink-0 border-l border-black/[0.06] dark:border-white/[0.06] bg-white/40 dark:bg-white/[0.02] backdrop-blur-xl overflow-y-auto min-h-0 p-4 space-y-6">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
-            <Pin className="w-3.5 h-3.5 text-indigo-500" />
+            <Pin className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
             Pinned Facts
           </h3>
           <form onSubmit={handleAddPinnedFact} className="flex gap-1.5 mb-2.5">
@@ -673,26 +674,26 @@ export const MemoryPage: React.FC = () => {
               value={newFact}
               onChange={(e) => setNewFact(e.target.value)}
               placeholder="Pin an invariant fact…"
-              className="flex-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs"
+              className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
             />
             <button
               type="submit"
-              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs cursor-pointer"
+              className="h-9 px-3 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
             >
               Pin
             </button>
           </form>
 
-          <div className="space-y-1.5">
+          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06]">
             {pinnedFacts.map((f) => (
               <div
                 key={f.id}
-                className="group flex items-start justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 text-xs"
+                className="group flex items-start justify-between gap-2 py-2.5 text-xs"
               >
-                <span>{f.content}</span>
+                <span className="text-zinc-700 dark:text-zinc-200">{f.content}</span>
                 <button
                   onClick={() => handleDeletePinnedFact(f.id)}
-                  className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 cursor-pointer"
+                  className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -709,12 +710,9 @@ export const MemoryPage: React.FC = () => {
           {handoffs.length === 0 ? (
             <p className="text-xs text-zinc-500">No handoffs yet.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06]">
               {handoffs.map((h) => (
-                <div
-                  key={h.id}
-                  className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 text-xs space-y-1"
-                >
+                <div key={h.id} className="py-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between text-[10px] text-zinc-400">
                     <span className="uppercase font-medium">
                       {h.scope_kind}
@@ -746,28 +744,25 @@ export const MemoryPage: React.FC = () => {
       {/* Version History Modal */}
       {versionsModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
           onClick={() => setVersionsModal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3"
+            className="w-full max-w-lg rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-5 space-y-3 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">Version History</h3>
               <button
                 onClick={() => setVersionsModal(null)}
-                className="p-1 text-zinc-400 cursor-pointer"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="max-h-80 overflow-y-auto space-y-2">
+            <div className="max-h-80 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06]">
               {versionsModal.versions.map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 text-xs space-y-1"
-                >
+                <div key={v.id} className="py-3 text-xs space-y-1">
                   <div className="flex justify-between text-zinc-400">
                     <span>
                       v{v.version} by {v.changed_by}
@@ -790,23 +785,23 @@ export const MemoryPage: React.FC = () => {
       {/* Where Modal */}
       {whereModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
           onClick={() => setWhereModal(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3"
+            className="w-full max-w-md rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-5 space-y-3 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">Memory Provenance</h3>
               <button
                 onClick={() => setWhereModal(null)}
-                className="p-1 text-zinc-400 cursor-pointer"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <pre className="text-xs font-mono bg-zinc-950 text-zinc-200 p-3 rounded-lg overflow-x-auto">
+            <pre className="text-xs font-mono bg-zinc-950/90 text-zinc-200 p-3 rounded-xl overflow-x-auto">
               {JSON.stringify(whereModal, null, 2)}
             </pre>
           </div>
@@ -870,20 +865,20 @@ const ImportNotesModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+        className="w-full max-w-lg rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-6 space-y-4 shadow-2xl transition-all duration-150"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Import Notes or History</h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-zinc-400 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -901,7 +896,7 @@ const ImportNotesModal: React.FC<{
                 e.target.value as 'markdown' | 'claude-code' | 'codex' | 'chatgpt',
               )
             }
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           >
             <option value="markdown">Markdown Notes</option>
             <option value="claude-code">Claude Code History</option>
@@ -911,7 +906,7 @@ const ImportNotesModal: React.FC<{
           <select
             value={drawerKind}
             onChange={(e) => setDrawerKind(e.target.value as DrawerKind)}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           >
             <option value="owner">owner</option>
             <option value="project">project</option>
@@ -923,14 +918,14 @@ const ImportNotesModal: React.FC<{
             placeholder="drawer_key (e.g. default)"
             value={drawerKey}
             onChange={(e) => setDrawerKey(e.target.value)}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           />
           <input
             placeholder="source label"
             value={source}
             disabled={format !== 'markdown'}
             onChange={(e) => setSource(e.target.value)}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs disabled:opacity-50"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-white/20"
           />
         </div>
 
@@ -940,17 +935,17 @@ const ImportNotesModal: React.FC<{
           placeholder="# Notes&#10;&#10;Paste Markdown or chat excerpts…"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs font-mono"
+          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
         />
 
         {error && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
             {error}
           </div>
         )}
 
         {report && (
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
             Created {report.proposals_created} review{' '}
             {report.proposals_created === 1 ? 'proposal' : 'proposals'} in
             Approvals ({report.secrets_redacted} secrets redacted).
@@ -961,14 +956,14 @@ const ImportNotesModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
           >
             Close
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+            className="h-9 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
           >
             {submitting ? 'Importing…' : 'Create Proposals'}
           </button>
@@ -1018,13 +1013,13 @@ const MemoryModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+        className="w-full max-w-lg rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-6 space-y-4 shadow-2xl transition-all duration-150"
       >
         <h2 className="text-sm font-semibold">
           {memory ? 'Edit Memory' : 'Create Memory'}
@@ -1035,7 +1030,7 @@ const MemoryModal: React.FC<{
             <select
               value={drawerKind}
               onChange={(e) => setDrawerKind(e.target.value as DrawerKind)}
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+              className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
             >
               <option value="owner">owner</option>
               <option value="project">project</option>
@@ -1047,7 +1042,7 @@ const MemoryModal: React.FC<{
             <select
               value={layer}
               onChange={(e) => setLayer(e.target.value as MemoryLayer)}
-              className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs"
+              className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
             >
               <option value="factual">factual</option>
               <option value="experiential">experiential</option>
@@ -1062,13 +1057,13 @@ const MemoryModal: React.FC<{
             value={drawerKey}
             disabled={Boolean(memory)}
             onChange={(e) => setDrawerKey(e.target.value)}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-white/20"
           />
           <input
             placeholder="topic_key"
             value={topicKey}
             onChange={(e) => setTopicKey(e.target.value)}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           />
           <input
             type="number"
@@ -1076,7 +1071,7 @@ const MemoryModal: React.FC<{
             max={10}
             value={importance}
             onChange={(e) => setImportance(Number(e.target.value))}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+            className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           />
         </div>
 
@@ -1086,7 +1081,7 @@ const MemoryModal: React.FC<{
           placeholder="Memory content…"
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
         />
 
         {memory && (
@@ -1094,7 +1089,7 @@ const MemoryModal: React.FC<{
             placeholder="Change reason (optional)"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-1.5 text-xs"
+            className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
           />
         )}
 
@@ -1102,13 +1097,13 @@ const MemoryModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             Save
           </button>

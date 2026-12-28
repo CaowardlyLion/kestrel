@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Trash2,
-  Send,
+  ArrowUp,
   Square,
   ImagePlus,
   PanelRightOpen,
   PanelRightClose,
   Wrench,
-  ChevronDown,
   ChevronRight,
   ShieldAlert,
   Check,
@@ -19,6 +18,8 @@ import {
   Brain,
   GitBranch,
   Download,
+  Sparkles,
+  Search,
   MessageCircleQuestion,
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -47,6 +48,49 @@ interface LiveAssistantState {
   approvals: InlineApproval[];
 }
 
+interface SlashCommandDef {
+  name: '/btw' | '/export' | '/fork' | '/new' | '/memory';
+  argHint?: string;
+  description: string;
+  takesArgs: boolean;
+  icon: React.FC<{ className?: string }>;
+}
+
+const SLASH_COMMANDS: SlashCommandDef[] = [
+  {
+    name: '/btw',
+    argHint: '<question>',
+    description: 'Ask a quick side question without saving to chat history',
+    takesArgs: true,
+    icon: MessageCircleQuestion,
+  },
+  {
+    name: '/memory',
+    argHint: '<query>',
+    description: 'Search Kestrel memory inline and preview top matches',
+    takesArgs: true,
+    icon: Search,
+  },
+  {
+    name: '/export',
+    description: 'Export this conversation to Markdown',
+    takesArgs: false,
+    icon: Download,
+  },
+  {
+    name: '/fork',
+    description: 'Fork this conversation from the latest message',
+    takesArgs: false,
+    icon: GitBranch,
+  },
+  {
+    name: '/new',
+    description: 'Start a fresh chat session',
+    takesArgs: false,
+    icon: Plus,
+  },
+];
+
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -69,23 +113,32 @@ export const ChatPage: React.FC = () => {
   const [liveState, setLiveState] = useState<LiveAssistantState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [btwOpen, setBtwOpen] = useState(false);
-  const [btwInput, setBtwInput] = useState('');
   const [btwLoading, setBtwLoading] = useState(false);
   const [btwResult, setBtwResult] = useState<{
     question: string;
     answer: string;
   } | null>(null);
+
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryResult, setMemoryResult] = useState<{
+    query: string;
+    hits: Memory[];
+  } | null>(null);
+
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+
   const [exporting, setExporting] = useState(false);
   const [forkingId, setForkingId] = useState<string | null>(null);
 
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMemories, setDrawerMemories] = useState<Memory[]>([]);
   const [pinnedFacts, setPinnedFacts] = useState<PinnedFact[]>([]);
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -129,6 +182,27 @@ export const ChatPage: React.FC = () => {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, liveState]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input]);
+
+  const slashMatches = useMemo(() => {
+    if (!input.startsWith('/') || input.includes('\n')) return [];
+    if (input.includes(' ')) return [];
+    const query = input.toLowerCase();
+    return SLASH_COMMANDS.filter((c) => c.name.startsWith(query));
+  }, [input]);
+
+  const showSlashPopover = !slashDismissed && slashMatches.length > 0;
+
+  useEffect(() => {
+    setSlashIndex(0);
+    setSlashDismissed(false);
+  }, [input]);
 
   const loadSessions = async () => {
     try {
@@ -281,10 +355,186 @@ export const ChatPage: React.FC = () => {
     setStreaming(false);
   };
 
+  const runBtwCommand = async (question: string) => {
+    const q = question.trim();
+    if (!q) {
+      setErrorMsg('Usage: /btw <question>');
+      return;
+    }
+    if (!activeSessionId) {
+      setErrorMsg('Start or select a chat session before using /btw.');
+      return;
+    }
+    if (btwLoading) return;
+    setBtwLoading(true);
+    setErrorMsg(null);
+    setInput('');
+    try {
+      const res = await api.btwSession(activeSessionId, q);
+      setBtwResult({ question: q, answer: res?.answer ?? '' });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '/btw request failed');
+    } finally {
+      setBtwLoading(false);
+    }
+  };
+
+  const runMemoryCommand = async (query: string) => {
+    const q = query.trim();
+    if (!q) {
+      setErrorMsg('Usage: /memory <query>');
+      return;
+    }
+    if (memoryLoading) return;
+    setMemoryLoading(true);
+    setErrorMsg(null);
+    setInput('');
+    try {
+      const hits = await api.searchMemories({
+        query: q,
+        ...(selectedProjectId
+          ? { drawer_kind: 'project', drawer_key: selectedProjectId }
+          : {}),
+        limit: 5,
+      });
+      setMemoryResult({ query: q, hits: Array.isArray(hits) ? hits : [] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '/memory search failed');
+    } finally {
+      setMemoryLoading(false);
+    }
+  };
+
+  const handleForkFromMessage = async (messageId: string) => {
+    if (!activeSessionId || forkingId) return;
+    setForkingId(messageId);
+    setErrorMsg(null);
+    try {
+      const currentSession = sessions.find((s) => s.id === activeSessionId);
+      const baseTitle = currentSession?.title || 'Chat';
+      const res = await api.forkSession(activeSessionId, {
+        up_to_message_id: messageId,
+        title: `${baseTitle} (Fork)`,
+      });
+      const forked = res.session ?? res;
+      if (forked?.id) {
+        setSessions((prev) => [
+          forked,
+          ...prev.filter((s) => s.id !== forked.id),
+        ]);
+        setActiveSessionId(forked.id);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Fork failed');
+    } finally {
+      setForkingId(null);
+    }
+  };
+
+  const handleExportMarkdown = async () => {
+    if (!activeSessionId || exporting) return;
+    setExporting(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.exportSession(activeSessionId);
+      const md = res?.markdown ?? '';
+      const currentSession = sessions.find((s) => s.id === activeSessionId);
+      const slug = (currentSession?.title || 'chat-export')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug || 'chat-export'}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const executeSlashCommand = async (raw: string): Promise<boolean> => {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('/')) return false;
+
+    const spaceIdx = trimmed.indexOf(' ');
+    const cmd = (
+      spaceIdx >= 0 ? trimmed.slice(0, spaceIdx) : trimmed
+    ).toLowerCase();
+    const arg = spaceIdx >= 0 ? trimmed.slice(spaceIdx + 1).trim() : '';
+
+    if (cmd === '/btw') {
+      await runBtwCommand(arg);
+      return true;
+    }
+    if (cmd === '/memory') {
+      await runMemoryCommand(arg);
+      return true;
+    }
+    if (cmd === '/export') {
+      setInput('');
+      if (!activeSessionId) {
+        setErrorMsg('Select a chat session to export.');
+      } else {
+        await handleExportMarkdown();
+      }
+      return true;
+    }
+    if (cmd === '/fork') {
+      setInput('');
+      const latestPersisted = [...messages]
+        .reverse()
+        .find((m) => !m.id.startsWith('local-'));
+      if (!activeSessionId || !latestPersisted) {
+        setErrorMsg('No saved messages available to fork.');
+      } else {
+        await handleForkFromMessage(latestPersisted.id);
+      }
+      return true;
+    }
+    if (cmd === '/new') {
+      setInput('');
+      await handleNewSession();
+      return true;
+    }
+
+    return false;
+  };
+
+  const applySlashSelection = (
+    cmd: SlashCommandDef,
+    executeImmediate: boolean,
+  ) => {
+    if (cmd.takesArgs) {
+      setInput(`${cmd.name} `);
+      setSlashDismissed(true);
+      textareaRef.current?.focus();
+    } else if (executeImmediate) {
+      setSlashDismissed(true);
+      void executeSlashCommand(cmd.name);
+    } else {
+      setInput(cmd.name);
+      setSlashDismissed(true);
+      textareaRef.current?.focus();
+    }
+  };
+
   const handleSend = async () => {
     const text = input.trim();
     const imagesToSend = [...attachedImages];
     if ((!text && imagesToSend.length === 0) || streaming) return;
+
+    if (text.startsWith('/') && imagesToSend.length === 0) {
+      const handled = await executeSlashCommand(text);
+      if (handled) return;
+    }
+
     setErrorMsg(null);
 
     let sessionId = activeSessionId;
@@ -361,7 +611,9 @@ export const ChatPage: React.FC = () => {
               if (!prev) return prev;
               const nextCalls = [...prev.toolCalls];
               const idx = nextCalls.findIndex(
-                (t) => (id && t.id === id) || (t.name === name && t.status === 'running'),
+                (t) =>
+                  (id && t.id === id) ||
+                  (t.name === name && t.status === 'running'),
               );
               const updated: ToolCallItem = {
                 ...(idx >= 0 ? nextCalls[idx] : { name }),
@@ -390,7 +642,6 @@ export const ChatPage: React.FC = () => {
           } else if (ev.event === 'error') {
             setErrorMsg(String(d.error ?? d.message ?? 'Stream error'));
           } else if (ev.event === 'done') {
-            // Reload persisted messages after stream finishes
             loadMessages(sessionId!);
             loadSessions();
           }
@@ -439,92 +690,63 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  const handleForkFromMessage = async (messageId: string) => {
-    if (!activeSessionId || forkingId) return;
-    setForkingId(messageId);
-    setErrorMsg(null);
-    try {
-      const currentSession = sessions.find((s) => s.id === activeSessionId);
-      const baseTitle = currentSession?.title || 'Chat';
-      const res = await api.forkSession(activeSessionId, {
-        up_to_message_id: messageId,
-        title: `${baseTitle} (Fork)`,
-      });
-      const forked = res.session ?? res;
-      if (forked?.id) {
-        setSessions((prev) => [forked, ...prev.filter((s) => s.id !== forked.id)]);
-        setActiveSessionId(forked.id);
+  const handleComposerKeyDown = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>,
+  ) => {
+    if (showSlashPopover) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % slashMatches.length);
+        return;
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Fork failed');
-    } finally {
-      setForkingId(null);
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex(
+          (i) => (i - 1 + slashMatches.length) % slashMatches.length,
+        );
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        applySlashSelection(slashMatches[slashIndex], false);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        applySlashSelection(slashMatches[slashIndex], true);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
     }
-  };
 
-  const handleExportMarkdown = async () => {
-    if (!activeSessionId || exporting) return;
-    setExporting(true);
-    setErrorMsg(null);
-    try {
-      const res = await api.exportSession(activeSessionId);
-      const md = res?.markdown ?? '';
-      const currentSession = sessions.find((s) => s.id === activeSessionId);
-      const slug = (currentSession?.title || 'chat-export')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${slug || 'chat-export'}.md`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Export failed');
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const handleBtwSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = btwInput.trim();
-    if (!activeSessionId || !q || btwLoading) return;
-    setBtwLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await api.btwSession(activeSessionId, q);
-      setBtwResult({ question: q, answer: res?.answer ?? '' });
-      setBtwInput('');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '/btw request failed');
-    } finally {
-      setBtwLoading(false);
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
     }
   };
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="h-full min-h-0 flex overflow-hidden bg-zinc-50/40 dark:bg-zinc-950">
       {/* Left Session Sidebar */}
-      <div className="w-60 shrink-0 border-r border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 flex flex-col">
-        <div className="p-3 border-b border-zinc-200 dark:border-zinc-800/80">
+      <aside className="w-60 shrink-0 min-h-0 flex flex-col border-r border-black/[0.06] dark:border-white/[0.07] bg-white/60 dark:bg-white/[0.02] backdrop-blur-xl">
+        <div className="p-3 shrink-0">
           <button
             onClick={handleNewSession}
-            className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 px-3 transition-colors cursor-pointer"
+            className="w-full h-9 flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Chat
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 space-y-0.5">
           {sessions.length === 0 ? (
-            <p className="text-xs text-zinc-500 px-2 py-4 text-center">
-              No sessions yet.
+            <p className="text-xs text-zinc-500 px-2 py-6 text-center">
+              No sessions yet
             </p>
           ) : (
             sessions.map((s) => {
@@ -533,16 +755,16 @@ export const ChatPage: React.FC = () => {
                 <div
                   key={s.id}
                   onClick={() => setActiveSessionId(s.id)}
-                  className={`group flex items-center justify-between px-2.5 py-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                  className={`group flex items-center justify-between px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
                     active
-                      ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 font-medium'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/50'
+                      ? 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-950 dark:text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   <span className="truncate">{s.title || 'Untitled Chat'}</span>
                   <button
                     onClick={(e) => handleDeleteSession(s.id, e)}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded hover:text-red-500 transition-opacity cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:text-red-500 transition-all duration-150 cursor-pointer"
                     title="Delete session"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -552,17 +774,17 @@ export const ChatPage: React.FC = () => {
             })
           )}
         </div>
-      </div>
+      </aside>
 
       {/* Center Chat Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Header Bar */}
-        <header className="h-14 shrink-0 px-4 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-3 bg-white/70 dark:bg-zinc-950/70">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* Minimal Header Bar */}
+        <header className="h-13 shrink-0 px-5 border-b border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between gap-3 bg-white/50 dark:bg-white/[0.02] backdrop-blur-xl">
+          <div className="flex items-center gap-2 min-w-0">
             <select
               value={selectedAgentId}
               onChange={(e) => setSelectedAgentId(e.target.value)}
-              className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none"
+              className="rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none transition-colors cursor-pointer"
             >
               {agents.length === 0 && <option value="">No agents</option>}
               {agents.map((a) => (
@@ -575,7 +797,7 @@ export const ChatPage: React.FC = () => {
             <select
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-300 focus:outline-none"
+              className="rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-300 focus:outline-none transition-colors cursor-pointer"
             >
               <option value="">No Project Scope</option>
               {projects.map((p) => (
@@ -586,276 +808,375 @@ export const ChatPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
             {activeSessionId && (
-              <>
-                <button
-                  onClick={() => setBtwOpen((v) => !v)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
-                    btwOpen
-                      ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-500'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                  title="Ask an ephemeral /btw side question"
-                >
-                  <MessageCircleQuestion className="w-3.5 h-3.5" />
-                  /btw
-                </button>
-                <button
-                  onClick={handleExportMarkdown}
-                  disabled={exporting}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer disabled:opacity-50"
-                  title="Export session as Markdown"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {exporting ? 'Exporting…' : 'Export MD'}
-                </button>
-              </>
+              <button
+                onClick={handleExportMarkdown}
+                disabled={exporting}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer disabled:opacity-40"
+                title="Export session as Markdown (/export)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{exporting ? 'Exporting…' : 'Export'}</span>
+              </button>
             )}
             <button
               onClick={() => setDrawerOpen((v) => !v)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-all duration-150 cursor-pointer ${
+                drawerOpen
+                  ? 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-100'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+              }`}
             >
               {drawerOpen ? (
                 <PanelRightClose className="w-3.5 h-3.5" />
               ) : (
                 <PanelRightOpen className="w-3.5 h-3.5" />
               )}
-              Context
+              <span>Context</span>
             </button>
           </div>
         </header>
 
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-5">
-          {messages.length === 0 && !liveState && (
-            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
-              <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                Ready to collaborate
-              </p>
-              <p className="text-xs text-zinc-500">
-                Select an agent and project scope above, then send a message to
-                stream responses, tool calls, and inline approvals.
-              </p>
-            </div>
-          )}
+        {/* Scrollable Message Stream */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 md:px-8 py-6">
+          <div className="max-w-3xl mx-auto space-y-6">
+            {messages.length === 0 && !liveState && (
+              <div className="py-24 flex flex-col items-center justify-center text-center max-w-md mx-auto">
+                <div className="w-10 h-10 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/[0.07] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-center mb-4">
+                  <Sparkles className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
+                </div>
+                <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200 mb-1.5">
+                  Ready to collaborate
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Select an agent above and start typing. Use{' '}
+                  <kbd className="px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] font-mono text-[11px] text-zinc-700 dark:text-zinc-300">
+                    /
+                  </kbd>{' '}
+                  for quick commands like <code className="font-mono">/btw</code>{' '}
+                  and <code className="font-mono">/memory</code>.
+                </p>
+              </div>
+            )}
 
-          {messages.map((m) => (
-            <MessageBubble
-              key={m.id}
-              message={m}
-              onFork={
-                activeSessionId && !m.id.startsWith('local-')
-                  ? () => handleForkFromMessage(m.id)
-                  : undefined
-              }
-              forking={forkingId === m.id}
-            />
-          ))}
+            {messages.map((m) => (
+              <MessageRow
+                key={m.id}
+                message={m}
+                onFork={
+                  activeSessionId && !m.id.startsWith('local-')
+                    ? () => handleForkFromMessage(m.id)
+                    : undefined
+                }
+                forking={forkingId === m.id}
+              />
+            ))}
 
-          {liveState && (
-            <div className="space-y-3">
-              {liveState.toolCalls.map((tc, i) => (
-                <ToolCallCard key={i} tool={tc} />
-              ))}
+            {liveState && (
+              <div className="space-y-3">
+                {liveState.toolCalls.map((tc, i) => (
+                  <ToolCallRow key={i} tool={tc} />
+                ))}
 
-              {liveState.approvals.map((ap) => (
-                <div
-                  key={ap.id}
-                  className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-500">
-                      <ShieldAlert className="w-4 h-4" />
-                      Approval Required: <code className="font-mono">{ap.tool_name}</code>
+                {liveState.approvals.map((ap) => (
+                  <div
+                    key={ap.id}
+                    className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-4 space-y-2.5 transition-all duration-150"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                        <span>Approval Required:</span>
+                        <code className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10">
+                          {ap.tool_name}
+                        </code>
+                      </div>
+                      <span className="text-[10px] uppercase tracking-wider font-medium text-zinc-500 dark:text-zinc-400">
+                        {ap.status}
+                      </span>
                     </div>
-                    <span className="text-[11px] uppercase font-medium text-zinc-400">
-                      {ap.status}
-                    </span>
+                    {ap.reason && (
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                        {ap.reason}
+                      </p>
+                    )}
+                    <pre className="text-[11px] font-mono bg-black/[0.04] dark:bg-black/40 text-zinc-800 dark:text-zinc-200 p-2.5 rounded-xl overflow-x-auto">
+                      {typeof ap.params === 'string'
+                        ? ap.params
+                        : JSON.stringify(ap.params, null, 2)}
+                    </pre>
+                    {ap.status === 'pending' && (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          onClick={() => handleInlineApproval(ap.id, true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-all duration-150 active:scale-95 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleInlineApproval(ap.id, false)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/[0.06] dark:bg-white/[0.08] hover:bg-red-500/15 hover:text-red-600 dark:hover:text-red-400 text-zinc-700 dark:text-zinc-300 text-xs font-medium transition-all duration-150 active:scale-95 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Deny
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {ap.reason && (
-                    <p className="text-xs text-zinc-300">{ap.reason}</p>
-                  )}
-                  <pre className="text-[11px] font-mono bg-zinc-950/70 text-zinc-200 p-2 rounded-lg overflow-x-auto">
-                    {typeof ap.params === 'string'
-                      ? ap.params
-                      : JSON.stringify(ap.params, null, 2)}
-                  </pre>
-                  {ap.status === 'pending' && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        onClick={() => handleInlineApproval(ap.id, true)}
-                        className="flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => handleInlineApproval(ap.id, false)}
-                        className="flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600/80 hover:bg-red-600 text-white text-xs font-medium cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        Deny
-                      </button>
+                ))}
+
+                <div className="w-full text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed">
+                  {liveState.content ? (
+                    <AssistantContent content={liveState.content} />
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-zinc-400 py-1">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Thinking…</span>
                     </div>
                   )}
                 </div>
-              ))}
-
-              <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-4 py-3">
-                {liveState.content ? (
-                  <AssistantContent content={liveState.content} />
-                ) : (
-                  <div className="flex items-center gap-2 text-xs text-zinc-400">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Thinking…
-                  </div>
-                )}
               </div>
-            </div>
-          )}
+            )}
 
-          {errorMsg && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-500">
-              {errorMsg}
-            </div>
-          )}
+            {errorMsg && (
+              <div className="rounded-2xl border border-red-500/25 bg-red-500/[0.08] backdrop-blur-xl px-4 py-2.5 text-xs text-red-600 dark:text-red-400 flex items-center justify-between gap-2">
+                <span>{errorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg(null)}
+                  className="p-0.5 rounded hover:bg-red-500/15 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
-          <div ref={bottomRef} />
+            <div ref={bottomRef} />
+          </div>
         </div>
 
-        {/* /btw Side Question Panel & Callout */}
-        {(btwOpen || btwResult) && activeSessionId && (
-          <div className="px-4 py-2.5 border-t border-zinc-200 dark:border-zinc-800/80 bg-indigo-500/5 space-y-2">
-            <div className="max-w-4xl mx-auto space-y-2">
-              {btwOpen && (
-                <form onSubmit={handleBtwSubmit} className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono font-semibold text-indigo-500 shrink-0">
-                    /btw
-                  </span>
-                  <input
-                    value={btwInput}
-                    onChange={(e) => setBtwInput(e.target.value)}
-                    placeholder="Ask an ephemeral side question without adding to chat history…"
-                    className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                  />
-                  <button
-                    type="submit"
-                    disabled={btwLoading || !btwInput.trim()}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
-                  >
-                    {btwLoading ? 'Asking…' : 'Ask'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBtwOpen(false)}
-                    className="p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
-                    title="Close /btw input"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </form>
-              )}
-
-              {btwResult && (
-                <div className="rounded-xl border border-indigo-500/30 bg-white dark:bg-zinc-900 p-3 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-indigo-500">
-                      /btw: {btwResult.question}
+        {/* Floating Bottom Dock: Callouts + Slash Popover + Unified Glass Composer */}
+        <div className="shrink-0 px-4 md:px-8 pb-5 pt-2">
+          <div className="max-w-3xl mx-auto w-full relative space-y-2.5">
+            {/* /btw Floating Glass Callout */}
+            {(btwLoading || btwResult) && (
+              <div className="rounded-2xl backdrop-blur-2xl bg-white/80 dark:bg-white/[0.06] border border-black/10 dark:border-white/[0.1] shadow-[0_12px_36px_-10px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.12)] p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.08] font-mono text-[10px] font-medium text-zinc-700 dark:text-zinc-300 shrink-0">
+                      /btw
                     </span>
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
+                      {btwLoading ? 'Asking side question…' : btwResult?.question}
+                    </span>
+                  </div>
+                  {!btwLoading && (
                     <button
                       type="button"
                       onClick={() => setBtwResult(null)}
-                      className="p-0.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                      className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                       title="Dismiss"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-                  <MarkdownView content={btwResult.answer} />
+                  )}
                 </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Composer */}
-        <div className="p-4 border-t border-zinc-200 dark:border-zinc-800/80 bg-white/70 dark:bg-zinc-950/70">
-          <div className="max-w-4xl mx-auto space-y-2">
-            {attachedImages.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {attachedImages.map((src, idx) => (
-                  <div
-                    key={idx}
-                    className="relative group rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900"
-                  >
-                    <img
-                      src={src}
-                      alt={`Attachment ${idx + 1}`}
-                      className="w-16 h-16 object-cover block"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveImage(idx)}
-                      className="absolute top-1 right-1 p-0.5 rounded-full bg-zinc-950/75 text-white hover:bg-red-600 transition-colors cursor-pointer"
-                      title="Remove image"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                {btwLoading ? (
+                  <div className="flex items-center gap-2 text-zinc-400">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Thinking without saving to history…</span>
                   </div>
-                ))}
+                ) : (
+                  btwResult && (
+                    <div className="text-zinc-700 dark:text-zinc-300">
+                      <MarkdownView content={btwResult.answer} />
+                    </div>
+                  )
+                )}
               </div>
             )}
-            <div className="flex items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={streaming || attachedImages.length >= MAX_IMAGES}
-                title="Attach image (max 4, 5 MB each)"
-                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 disabled:opacity-40 flex items-center justify-center cursor-pointer"
-              >
-                <ImagePlus className="w-4 h-4" />
-              </button>
+
+            {/* /memory Floating Glass Callout */}
+            {(memoryLoading || memoryResult) && (
+              <div className="rounded-2xl backdrop-blur-2xl bg-white/80 dark:bg-white/[0.06] border border-black/10 dark:border-white/[0.1] shadow-[0_12px_36px_-10px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.12)] p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.08] font-mono text-[10px] font-medium text-zinc-700 dark:text-zinc-300 shrink-0">
+                      /memory
+                    </span>
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
+                      {memoryLoading
+                        ? 'Searching memory…'
+                        : `Matches for "${memoryResult?.query}"`}
+                    </span>
+                  </div>
+                  {!memoryLoading && (
+                    <button
+                      type="button"
+                      onClick={() => setMemoryResult(null)}
+                      className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                      title="Dismiss"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {memoryLoading ? (
+                  <div className="flex items-center gap-2 text-zinc-400">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Searching Kestrel memory…</span>
+                  </div>
+                ) : memoryResult && memoryResult.hits.length === 0 ? (
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    No matching memories found.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {memoryResult?.hits.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-black/[0.03] dark:bg-white/[0.04] px-3 py-2 space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
+                          <span className="uppercase tracking-wider font-medium text-zinc-700 dark:text-zinc-300">
+                            {m.drawer_kind}
+                            {m.topic_key ? ` · ${m.topic_key}` : ''}
+                          </span>
+                          <span>v{m.version}</span>
+                        </div>
+                        <p className="text-zinc-700 dark:text-zinc-300 line-clamp-2">
+                          {m.content}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Slash Command Popover */}
+            {showSlashPopover && (
+              <div className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-2xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-black/10 dark:border-white/[0.12] shadow-[0_16px_48px_-12px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.12)] p-1.5">
+                {slashMatches.map((cmd, idx) => {
+                  const Icon = cmd.icon;
+                  const selected = idx === slashIndex;
+                  return (
+                    <button
+                      key={cmd.name}
+                      type="button"
+                      onMouseEnter={() => setSlashIndex(idx)}
+                      onClick={() => applySlashSelection(cmd, !cmd.takesArgs)}
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-xs transition-colors duration-100 cursor-pointer ${
+                        selected
+                          ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                        <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
+                          {cmd.name}
+                        </span>
+                        {cmd.argHint && (
+                          <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+                            {cmd.argHint}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                        {cmd.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Unified Floating Glass Composer */}
+            <div className="rounded-2xl backdrop-blur-2xl bg-white/75 dark:bg-white/[0.06] border border-black/10 dark:border-white/[0.1] shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.12)] px-4 pt-3.5 pb-2.5 transition-all duration-150 focus-within:border-black/20 dark:focus-within:border-white/20">
+              {attachedImages.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-2.5">
+                  {attachedImages.map((src, idx) => (
+                    <div
+                      key={idx}
+                      className="relative group rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5"
+                    >
+                      <img
+                        src={src}
+                        alt={`Attachment ${idx + 1}`}
+                        className="w-14 h-14 object-cover block"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(idx)}
+                        className="absolute top-1 right-1 p-0.5 rounded-full bg-zinc-950/75 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                        title="Remove image"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <textarea
-                rows={2}
+                ref={textareaRef}
+                rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onPaste={handlePaste}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                placeholder="Message your agent… (Enter to send, Shift+Enter for newline, paste or attach images)"
-                className="flex-1 resize-none rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                onKeyDown={handleComposerKeyDown}
+                placeholder="Message your agent… (type / for commands)"
+                className="w-full resize-none border-0 bg-transparent p-0 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-0 overflow-y-auto max-h-40 leading-relaxed"
               />
-              {streaming ? (
-                <button
-                  onClick={handleStop}
-                  className="h-10 px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5" />
-                  Stop
-                </button>
-              ) : (
-                <button
-                  onClick={handleSend}
-                  disabled={!input.trim() && attachedImages.length === 0}
-                  className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Send
-                </button>
-              )}
+
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={streaming || attachedImages.length >= MAX_IMAGES}
+                    title="Attach image (max 4, 5 MB each)"
+                    className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                  </button>
+                  <span className="text-[11px] text-zinc-400 dark:text-zinc-500 select-none hidden sm:inline">
+                    <code className="font-mono">/</code> commands · Enter to send
+                  </span>
+                </div>
+
+                {streaming ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    title="Stop generating"
+                    className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 bg-red-600 hover:bg-red-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={!input.trim() && attachedImages.length === 0}
+                    title="Send message"
+                    className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-35 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] cursor-pointer"
+                  >
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -863,10 +1184,10 @@ export const ChatPage: React.FC = () => {
 
       {/* Right Memory & Handoff Drawer */}
       {drawerOpen && (
-        <aside className="w-76 shrink-0 border-l border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 overflow-y-auto p-4 space-y-5">
+        <aside className="w-76 shrink-0 min-h-0 border-l border-black/[0.06] dark:border-white/[0.07] bg-white/50 dark:bg-white/[0.02] backdrop-blur-xl overflow-y-auto p-4 space-y-5">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
-              <Pin className="w-3.5 h-3.5 text-indigo-500" />
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 mb-2.5">
+              <Pin className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
               Pinned Facts
             </h3>
             {pinnedFacts.length === 0 ? (
@@ -876,7 +1197,7 @@ export const ChatPage: React.FC = () => {
                 {pinnedFacts.map((f) => (
                   <div
                     key={f.id}
-                    className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 text-xs text-zinc-700 dark:text-zinc-300"
+                    className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-2.5 text-xs text-zinc-700 dark:text-zinc-300"
                   >
                     {f.content}
                   </div>
@@ -886,7 +1207,7 @@ export const ChatPage: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 mb-2.5">
               <Brain className="w-3.5 h-3.5 text-emerald-500" />
               Context Memories
             </h3>
@@ -897,10 +1218,10 @@ export const ChatPage: React.FC = () => {
                 {drawerMemories.map((m) => (
                   <div
                     key={m.id}
-                    className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 text-xs space-y-1"
+                    className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-2.5 text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                      <span className="uppercase font-medium text-indigo-500">
+                      <span className="uppercase font-medium text-zinc-600 dark:text-zinc-300">
                         {m.drawer_kind}
                       </span>
                       <span>v{m.version}</span>
@@ -915,7 +1236,7 @@ export const ChatPage: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 mb-2.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 mb-2.5">
               <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
               Handoffs
             </h3>
@@ -929,7 +1250,7 @@ export const ChatPage: React.FC = () => {
                   return (
                     <div
                       key={h.id}
-                      className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 text-xs space-y-1"
+                      className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-2.5 text-xs space-y-1"
                     >
                       <div className="text-[10px] text-zinc-400">
                         {new Date(h.created_at).toLocaleString()}
@@ -972,49 +1293,50 @@ function safeJsonArray(raw?: string): string[] {
   }
 }
 
-const ToolCallCard: React.FC<{ tool: ToolCallItem }> = ({ tool }) => {
+const ToolCallRow: React.FC<{ tool: ToolCallItem }> = ({ tool }) => {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 overflow-hidden text-xs">
+    <div className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.04] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden text-xs transition-all duration-150">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800/60 cursor-pointer"
+        className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors duration-150 cursor-pointer"
       >
-        <div className="flex items-center gap-2">
-          <Wrench className="w-3.5 h-3.5 text-indigo-500" />
-          <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
+        <div className="flex items-center gap-2 min-w-0">
+          <Wrench className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
+          <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 truncate">
             {tool.name}
           </span>
           {tool.status === 'running' && (
-            <Loader2 className="w-3 h-3 animate-spin text-amber-500" />
+            <Loader2 className="w-3 h-3 animate-spin text-amber-500 shrink-0" />
           )}
           {tool.status === 'done' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500">
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
               done
             </span>
           )}
           {tool.status === 'error' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/15 text-red-500">
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-red-500/15 text-red-600 dark:text-red-400">
               error
             </span>
           )}
         </div>
-        {open ? (
-          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-        )}
+        <ChevronRight
+          className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
+            open ? 'rotate-90' : ''
+          }`}
+        />
       </button>
 
       {open && (
-        <div className="px-3 pb-3 pt-1 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+        <div className="px-3 pb-3 pt-2 border-t border-black/[0.06] dark:border-white/[0.07] space-y-2">
           {tool.arguments !== undefined && (
             <div>
-              <div className="text-[10px] uppercase text-zinc-400 mb-1">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
                 Arguments
               </div>
-              <pre className="font-mono text-[11px] bg-zinc-900 text-zinc-200 p-2 rounded-lg overflow-x-auto">
+              <pre className="font-mono text-[11px] bg-black/[0.05] dark:bg-black/40 text-zinc-800 dark:text-zinc-200 p-2.5 rounded-lg overflow-x-auto">
                 {typeof tool.arguments === 'string'
                   ? tool.arguments
                   : JSON.stringify(tool.arguments, null, 2)}
@@ -1023,10 +1345,10 @@ const ToolCallCard: React.FC<{ tool: ToolCallItem }> = ({ tool }) => {
           )}
           {tool.result !== undefined && (
             <div>
-              <div className="text-[10px] uppercase text-zinc-400 mb-1">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
                 Result
               </div>
-              <pre className="font-mono text-[11px] bg-zinc-900 text-zinc-200 p-2 rounded-lg overflow-x-auto max-h-48">
+              <pre className="font-mono text-[11px] bg-black/[0.05] dark:bg-black/40 text-zinc-800 dark:text-zinc-200 p-2.5 rounded-lg overflow-x-auto">
                 {typeof tool.result === 'string'
                   ? tool.result
                   : JSON.stringify(tool.result, null, 2)}
@@ -1084,24 +1406,37 @@ function extractThinking(content: string): {
 
 const AssistantContent: React.FC<{ content: string }> = ({ content }) => {
   const { thinking, answer } = extractThinking(content);
+  const [thinkOpen, setThinkOpen] = useState(false);
+
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       {thinking && (
-        <details className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3 py-2 text-xs">
-          <summary className="cursor-pointer select-none font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
-            Reasoning
-          </summary>
-          <div className="mt-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap font-mono text-[11px]">
-            {thinking}
-          </div>
-        </details>
+        <div className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.03] backdrop-blur-xl text-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setThinkOpen((v) => !v)}
+            className="w-full flex items-center gap-2 px-3 py-2 text-left text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors duration-150 cursor-pointer"
+          >
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                thinkOpen ? 'rotate-90' : ''
+              }`}
+            />
+            <span className="font-medium">Reasoning</span>
+          </button>
+          {thinkOpen && (
+            <div className="px-3 pb-3 pt-2 border-t border-black/[0.05] dark:border-white/[0.06] text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
+              {thinking}
+            </div>
+          )}
+        </div>
       )}
       {answer && <MarkdownView content={answer} />}
     </div>
   );
 };
 
-const MessageBubble: React.FC<{
+const MessageRow: React.FC<{
   message: ChatMessage;
   onFork?: () => void;
   forking?: boolean;
@@ -1135,7 +1470,7 @@ const MessageBubble: React.FC<{
 
   if (message.role === 'tool') {
     return (
-      <ToolCallCard
+      <ToolCallRow
         tool={{
           name: message.tool_call_id || 'tool_output',
           result: message.content,
@@ -1145,62 +1480,68 @@ const MessageBubble: React.FC<{
     );
   }
 
-  return (
-    <div className={`group flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <div
-        className={`relative max-w-3xl rounded-2xl px-4 py-3 ${
-          isUser
-            ? 'bg-indigo-600 text-white text-sm'
-            : 'w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800'
-        }`}
-      >
-        {!isUser && parsedTools.length > 0 && (
-          <div className="space-y-2 mb-3">
-            {parsedTools.map((tc, idx) => (
-              <ToolCallCard key={idx} tool={tc} />
-            ))}
-          </div>
-        )}
-        {isUser ? (
-          <div className="space-y-2">
-            {attachedImgs.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {attachedImgs.map((src, idx) => (
-                  <img
-                    key={idx}
-                    src={src}
-                    alt={`Attachment ${idx + 1}`}
-                    className="max-h-48 max-w-full rounded-lg object-contain border border-white/20"
-                  />
-                ))}
-              </div>
-            )}
-            {message.content && (
-              <div className="whitespace-pre-wrap">{message.content}</div>
-            )}
-          </div>
-        ) : (
-          <AssistantContent content={message.content || ''} />
-        )}
+  if (isUser) {
+    return (
+      <div className="group flex flex-col items-end gap-1">
+        <div className="max-w-[82%] rounded-2xl px-4 py-2.5 text-sm bg-black/[0.05] dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-100 border border-black/[0.08] dark:border-white/[0.1] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] space-y-2">
+          {attachedImgs.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {attachedImgs.map((src, idx) => (
+                <img
+                  key={idx}
+                  src={src}
+                  alt={`Attachment ${idx + 1}`}
+                  className="max-h-48 max-w-full rounded-xl object-contain border border-black/10 dark:border-white/15"
+                />
+              ))}
+            </div>
+          )}
+          {message.content && (
+            <div className="whitespace-pre-wrap leading-relaxed">
+              {message.content}
+            </div>
+          )}
+        </div>
         {onFork && (
-          <div className="mt-2 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-            <button
-              type="button"
-              onClick={onFork}
-              disabled={forking}
-              title="Fork session from this message"
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] cursor-pointer ${
-                isUser
-                  ? 'bg-white/15 hover:bg-white/25 text-white'
-                  : 'bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
-              }`}
-            >
-              <GitBranch className="w-3 h-3" />
-              {forking ? 'Forking…' : 'Fork'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onFork}
+            disabled={forking}
+            title="Fork session from this message"
+            className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
+          >
+            <GitBranch className="w-3 h-3" />
+            {forking ? 'Forking…' : 'Fork'}
+          </button>
         )}
       </div>
+    );
+  }
+
+  return (
+    <div className="group w-full space-y-3 text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed">
+      {parsedTools.length > 0 && (
+        <div className="space-y-2">
+          {parsedTools.map((tc, idx) => (
+            <ToolCallRow key={idx} tool={tc} />
+          ))}
+        </div>
+      )}
+      <AssistantContent content={message.content || ''} />
+      {onFork && (
+        <div className="flex justify-start opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+          <button
+            type="button"
+            onClick={onFork}
+            disabled={forking}
+            title="Fork session from this message"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
+          >
+            <GitBranch className="w-3 h-3" />
+            {forking ? 'Forking…' : 'Fork'}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

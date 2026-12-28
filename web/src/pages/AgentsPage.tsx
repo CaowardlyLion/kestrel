@@ -340,28 +340,28 @@ export const AgentsPage: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full min-h-0 flex overflow-hidden">
       {/* Left Agent List */}
-      <aside className="w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 flex flex-col">
-        <div className="p-3 border-b border-zinc-200 dark:border-zinc-800/80">
+      <aside className="w-64 shrink-0 border-r border-black/[0.06] dark:border-white/[0.06] bg-white/40 dark:bg-white/[0.02] backdrop-blur-xl flex flex-col min-h-0">
+        <div className="p-3 border-b border-black/[0.06] dark:border-white/[0.06]">
           <button
             onClick={handleCreateAgent}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 px-3 cursor-pointer"
+            className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium px-3 transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Agent
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
           {agents.map((a) => (
             <div
               key={a.id}
               onClick={() => setSelectedId(a.id)}
-              className={`group flex items-center justify-between px-3 py-2.5 rounded-lg text-xs cursor-pointer ${
+              className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
                 a.id === selectedId
-                  ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 font-medium'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/50'
+                  ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-medium'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
               }`}
             >
               <div className="min-w-0">
@@ -378,7 +378,7 @@ export const AgentsPage: React.FC = () => {
                   e.stopPropagation();
                   handleDeleteAgent(a.id);
                 }}
-                className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 cursor-pointer"
+                className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-500 transition-all duration-150 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -388,21 +388,21 @@ export const AgentsPage: React.FC = () => {
       </aside>
 
       {/* Right Editor */}
-      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
         {!selectedId ? (
           <div className="h-full flex items-center justify-center text-xs text-zinc-500">
             Select or create an agent.
           </div>
         ) : (
           <>
-            <header className="h-14 shrink-0 px-6 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between">
-              <div className="flex items-center gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+            <header className="h-14 shrink-0 px-6 border-b border-black/[0.06] dark:border-white/[0.06] backdrop-blur-xl bg-white/55 dark:bg-white/[0.02] flex items-center justify-between">
+              <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] p-1">
                 <button
                   onClick={() => setTab('profile')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                     tab === 'profile'
-                      ? 'bg-white dark:bg-zinc-800 shadow-xs'
-                      : 'text-zinc-500'
+                      ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   <Bot className="w-3.5 h-3.5" />
@@ -410,10 +410,10 @@ export const AgentsPage: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setTab('skills')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                     tab === 'skills'
-                      ? 'bg-white dark:bg-zinc-800 shadow-xs'
-                      : 'text-zinc-500'
+                      ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -421,10 +421,10 @@ export const AgentsPage: React.FC = () => {
                 </button>
                 <button
                   onClick={() => setTab('grants')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-7 flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 ${
                     tab === 'grants'
-                      ? 'bg-white dark:bg-zinc-800 shadow-xs'
-                      : 'text-zinc-500'
+                      ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white shadow-xs'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -437,15 +437,15 @@ export const AgentsPage: React.FC = () => {
               )}
             </header>
 
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6">
               {tab === 'profile' && (
                 <form
                   onSubmit={handleSaveProfile}
-                  className="max-w-2xl space-y-4"
+                  className="max-w-2xl rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-6 space-y-4"
                 >
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Name
                       </label>
                       <input
@@ -453,11 +453,11 @@ export const AgentsPage: React.FC = () => {
                         onChange={(e) =>
                           setForm({ ...form, name: e.target.value })
                         }
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Role
                       </label>
                       <input
@@ -465,20 +465,20 @@ export const AgentsPage: React.FC = () => {
                         onChange={(e) =>
                           setForm({ ...form, role: e.target.value })
                         }
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Provider
                       </label>
                       <select
                         value={currentProvider}
                         onChange={(e) => handleProviderChange(e.target.value)}
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                       >
                         {providerOptions.map((p) => (
                           <option key={p} value={p}>
@@ -488,7 +488,7 @@ export const AgentsPage: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Model
                       </label>
                       <div className="flex items-center gap-1.5">
@@ -503,7 +503,7 @@ export const AgentsPage: React.FC = () => {
                               setForm({ ...form, model: val });
                             }
                           }}
-                          className="flex-1 min-w-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm font-mono"
+                          className="flex-1 min-w-0 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                         >
                           {!customModelMode &&
                             !form.model &&
@@ -524,7 +524,7 @@ export const AgentsPage: React.FC = () => {
                           onClick={fetchProviderModels}
                           disabled={refreshingModels}
                           title="Refresh available models"
-                          className="shrink-0 p-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                          className="shrink-0 h-9 w-9 inline-flex items-center justify-center rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 disabled:opacity-40 transition-all duration-150 cursor-pointer"
                         >
                           <RefreshCw
                             className={`w-4 h-4 ${refreshingModels ? 'animate-spin' : ''}`}
@@ -540,14 +540,14 @@ export const AgentsPage: React.FC = () => {
                             setForm({ ...form, model: e.target.value })
                           }
                           placeholder="Enter custom model ID…"
-                          className="mt-2 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm font-mono"
+                          className="mt-2 w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                         />
                       )}
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-1">
+                    <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                       Personality
                     </label>
                     <input
@@ -556,12 +556,12 @@ export const AgentsPage: React.FC = () => {
                         setForm({ ...form, personality: e.target.value })
                       }
                       placeholder="Concise, thorough, pragmatic…"
-                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                      className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-zinc-500 mb-1">
+                    <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                       System Prompt
                     </label>
                     <textarea
@@ -570,13 +570,13 @@ export const AgentsPage: React.FC = () => {
                       onChange={(e) =>
                         setForm({ ...form, system_prompt: e.target.value })
                       }
-                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-xs font-mono"
+                      className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                     />
                   </div>
 
                   <div className="grid grid-cols-3 gap-4 items-center">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Temperature
                       </label>
                       <input
@@ -591,11 +591,11 @@ export const AgentsPage: React.FC = () => {
                             temperature: Number(e.target.value),
                           })
                         }
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                      <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                         Max Tokens
                       </label>
                       <input
@@ -607,10 +607,10 @@ export const AgentsPage: React.FC = () => {
                             max_tokens: Number(e.target.value),
                           })
                         }
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
+                        className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                     </div>
-                    <label className="flex items-center gap-2 text-xs font-medium pt-5 cursor-pointer">
+                    <label className="h-9 flex items-center gap-2 text-xs font-medium mt-5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={Boolean(form.is_default)}
@@ -625,7 +625,7 @@ export const AgentsPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                    className="h-9 flex items-center gap-2 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                   >
                     {saving ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -639,7 +639,7 @@ export const AgentsPage: React.FC = () => {
 
               {tab === 'skills' && (
                 <div className="max-w-2xl space-y-6">
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-3">
+                  <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <h3 className="text-xs font-semibold">
@@ -653,21 +653,21 @@ export const AgentsPage: React.FC = () => {
                         type="button"
                         onClick={handleScanLocalSkills}
                         disabled={scanningSkills}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+                        className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                       >
                         {scanningSkills ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <FolderSearch className="w-3.5 h-3.5 text-indigo-500" />
+                          <FolderSearch className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                         )}
                         {scanningSkills ? 'Scanning…' : 'Scan Local Skills'}
                       </button>
                     </div>
 
                     {scannedSkills !== null && (
-                      <div className="space-y-2 pt-1">
+                      <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06] pt-1">
                         {scannedSkills.length === 0 ? (
-                          <p className="text-xs text-zinc-500">
+                          <p className="py-2 text-xs text-zinc-500">
                             No local skills found.
                           </p>
                         ) : (
@@ -678,11 +678,11 @@ export const AgentsPage: React.FC = () => {
                             return (
                               <div
                                 key={sk.path}
-                                className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-2"
+                                className="flex items-center justify-between gap-3 py-2.5"
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                                    <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.1] text-zinc-800 dark:text-zinc-200">
                                       {sk.source}
                                     </span>
                                     <span className="text-xs font-mono font-medium truncate">
@@ -705,7 +705,7 @@ export const AgentsPage: React.FC = () => {
                                     alreadyAdded ||
                                     importingSkillPath === sk.path
                                   }
-                                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                                  className="shrink-0 h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-40 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                                 >
                                   <Download className="w-3 h-3" />
                                   {alreadyAdded
@@ -724,7 +724,7 @@ export const AgentsPage: React.FC = () => {
 
                   <form
                     onSubmit={handleAddSkill}
-                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-3"
+                    className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3"
                   >
                     <h3 className="text-xs font-semibold">Add Skill</h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -735,7 +735,7 @@ export const AgentsPage: React.FC = () => {
                         onChange={(e) =>
                           setNewSkill({ ...newSkill, name: e.target.value })
                         }
-                        className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                        className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                       <input
                         placeholder="Short description"
@@ -746,7 +746,7 @@ export const AgentsPage: React.FC = () => {
                             description: e.target.value,
                           })
                         }
-                        className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-1.5 text-xs"
+                        className="h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                       />
                     </div>
                     <textarea
@@ -757,54 +757,53 @@ export const AgentsPage: React.FC = () => {
                       onChange={(e) =>
                         setNewSkill({ ...newSkill, body: e.target.value })
                       }
-                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs font-mono"
+                      className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                     />
                     <button
                       type="submit"
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                     >
                       Add Skill
                     </button>
                   </form>
 
-                  <div className="space-y-2.5">
-                    {skills.map((sk) => (
-                      <div
-                        key={sk.id}
-                        className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="text-xs font-semibold font-mono">
-                              {sk.name}
-                            </span>
-                            {sk.description && (
-                              <span className="text-xs text-zinc-500 ml-2">
-                                — {sk.description}
+                  {skills.length > 0 && (
+                    <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden">
+                      {skills.map((sk) => (
+                        <div key={sk.id} className="p-4 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="text-xs font-semibold font-mono">
+                                {sk.name}
                               </span>
-                            )}
+                              {sk.description && (
+                                <span className="text-xs text-zinc-500 ml-2">
+                                  — {sk.description}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => handleDeleteSkill(sk.id)}
+                              className="p-1 text-zinc-400 hover:text-rose-500 transition-all duration-150 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-                          <button
-                            onClick={() => handleDeleteSkill(sk.id)}
-                            className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <pre className="text-[11px] font-mono text-zinc-500 whitespace-pre-wrap">
+                            {sk.body}
+                          </pre>
                         </div>
-                        <pre className="text-[11px] font-mono text-zinc-500 whitespace-pre-wrap">
-                          {sk.body}
-                        </pre>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
               {tab === 'grants' && (
                 <div className="max-w-2xl space-y-4">
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+                  <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] overflow-hidden">
                     <table className="w-full text-xs">
-                      <thead className="bg-zinc-100 dark:bg-zinc-900 text-zinc-500">
+                      <thead className="bg-black/[0.03] dark:bg-white/[0.03] text-zinc-500 border-b border-black/[0.06] dark:border-white/[0.06]">
                         <tr>
                           <th className="text-left px-4 py-2.5 font-medium">
                             Tool Name
@@ -814,14 +813,14 @@ export const AgentsPage: React.FC = () => {
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                      <tbody className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
                         {grants.map((g) => (
                           <tr key={g.tool_name}>
                             <td className="px-4 py-2.5 font-mono">
                               {g.tool_name}
                             </td>
                             <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+                              <div className="inline-flex rounded-lg border border-black/[0.08] dark:border-white/[0.1] overflow-hidden">
                                 {(['allow', 'ask', 'deny'] as ToolMode[]).map(
                                   (mode) => {
                                     const active = g.mode === mode;
@@ -830,7 +829,7 @@ export const AgentsPage: React.FC = () => {
                                         ? 'bg-emerald-600 text-white'
                                         : mode === 'ask'
                                           ? 'bg-amber-500 text-zinc-950'
-                                          : 'bg-red-600 text-white';
+                                          : 'bg-rose-600 text-white';
                                     return (
                                       <button
                                         key={mode}
@@ -838,10 +837,10 @@ export const AgentsPage: React.FC = () => {
                                         onClick={() =>
                                           handleGrantChange(g.tool_name, mode)
                                         }
-                                        className={`px-2.5 py-1 text-[11px] font-medium uppercase cursor-pointer ${
+                                        className={`h-7 px-2.5 text-[11px] font-medium uppercase transition-all duration-150 cursor-pointer ${
                                           active
                                             ? activeColor
-                                            : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                            : 'text-zinc-500 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                                         }`}
                                       >
                                         {mode}
@@ -862,12 +861,12 @@ export const AgentsPage: React.FC = () => {
                       value={customTool}
                       onChange={(e) => setCustomTool(e.target.value)}
                       placeholder="Add custom tool name…"
-                      className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono"
+                      className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                     />
                     <button
                       type="button"
                       onClick={addCustomToolGrant}
-                      className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 cursor-pointer"
                     >
                       Add Tool
                     </button>
@@ -876,7 +875,7 @@ export const AgentsPage: React.FC = () => {
                   <button
                     onClick={handleSaveGrants}
                     disabled={saving}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                    className="h-9 flex items-center gap-2 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
                     Save Tool Matrix

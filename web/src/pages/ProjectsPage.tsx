@@ -205,28 +205,28 @@ export const ProjectsPage: React.FC = () => {
     : '';
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full min-h-0 flex overflow-hidden">
       {/* Left Project List */}
-      <aside className="w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-900/30 flex flex-col">
-        <div className="p-3 border-b border-zinc-200 dark:border-zinc-800/80">
+      <aside className="w-64 shrink-0 border-r border-black/[0.06] dark:border-white/[0.06] bg-white/40 dark:bg-white/[0.02] backdrop-blur-xl flex flex-col min-h-0">
+        <div className="p-3 border-b border-black/[0.06] dark:border-white/[0.06]">
           <button
             onClick={() => setCreateOpen(true)}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 px-3 cursor-pointer"
+            className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium px-3 transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Project
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
           {projects.map((p) => (
             <div
               key={p.id}
               onClick={() => setSelectedId(p.id)}
-              className={`group flex items-center justify-between px-3 py-2.5 rounded-lg text-xs cursor-pointer ${
+              className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
                 p.id === selectedId
-                  ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 font-medium'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/50'
+                  ? 'bg-black/[0.06] dark:bg-white/[0.1] text-zinc-950 dark:text-white font-medium'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
               }`}
             >
               <div className="min-w-0">
@@ -243,7 +243,7 @@ export const ProjectsPage: React.FC = () => {
                   e.stopPropagation();
                   handleDeleteProject(p.id);
                 }}
-                className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 cursor-pointer"
+                className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-500 transition-all duration-150 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -253,7 +253,7 @@ export const ProjectsPage: React.FC = () => {
       </aside>
 
       {/* Right Project Details */}
-      <div className="flex-1 min-w-0 overflow-y-auto p-6">
+      <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-6">
         {!selectedProject ? (
           <div className="h-full flex items-center justify-center text-xs text-zinc-500">
             Select or create a project.
@@ -262,7 +262,7 @@ export const ProjectsPage: React.FC = () => {
           <div className="max-w-3xl space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h1 className="text-base font-semibold">
+                <h1 className="text-base font-semibold tracking-tight">
                   {selectedProject.name}
                 </h1>
                 <p className="text-xs font-mono text-zinc-500 mt-0.5">
@@ -270,12 +270,12 @@ export const ProjectsPage: React.FC = () => {
                 </p>
                 <div className="flex items-center gap-2 mt-2">
                   {Boolean(selectedProject.sync_files) && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/[0.1] text-zinc-700 dark:text-zinc-200">
                       sync_files
                     </span>
                   )}
                   {Boolean(selectedProject.local_only) && (
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-500">
+                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500">
                       local_only
                     </span>
                   )}
@@ -286,14 +286,14 @@ export const ProjectsPage: React.FC = () => {
                 <button
                   onClick={handleIndexDocs}
                   disabled={indexingDocs}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  className="h-9 flex items-center gap-1.5 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   {indexingDocs ? 'Indexing…' : 'Index Docs'}
                 </button>
                 <button
                   onClick={handleSyncFiles}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                  className="h-9 flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Sync AGENTS.md
@@ -302,38 +302,38 @@ export const ProjectsPage: React.FC = () => {
             </div>
 
             {syncMsg && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-500">
                 {syncMsg}
               </div>
             )}
 
             {/* Indexed Docs */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                  <FileText className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                   Indexed Docs
-                  <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-mono text-zinc-500">
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.08] text-[10px] font-mono text-zinc-500">
                     {docs.length} {docs.length === 1 ? 'file' : 'files'}
                   </span>
                 </h2>
                 <button
                   onClick={handleIndexDocs}
                   disabled={indexingDocs}
-                  className="text-xs text-indigo-500 hover:underline cursor-pointer disabled:opacity-50"
+                  className="text-xs text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:underline cursor-pointer disabled:opacity-40 transition-all duration-150"
                 >
                   {indexingDocs ? 'Indexing…' : 'Re-index'}
                 </button>
               </div>
 
               {docError && (
-                <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
                   {docError}
                 </div>
               )}
 
               {docReport && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
                   Scanned {docReport.FilesScanned} · Indexed {docReport.FilesIndexed} · Chunks {docReport.ChunksStored} · Skipped {docReport.FilesSkipped} · Removed {docReport.FilesRemoved}
                 </div>
               )}
@@ -343,11 +343,11 @@ export const ProjectsPage: React.FC = () => {
                   No documentation files indexed yet. Click "Index Docs" to scan Markdown, text, JSON, YAML, and CSV files.
                 </p>
               ) : (
-                <div className="max-h-48 overflow-y-auto space-y-1">
+                <div className="max-h-48 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06]">
                   {docs.map((d) => (
                     <div
                       key={d.rel_path}
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs"
+                      className="flex items-center justify-between py-2 text-xs"
                     >
                       <span className="font-mono truncate text-zinc-700 dark:text-zinc-300">
                         {d.rel_path}
@@ -362,9 +362,9 @@ export const ProjectsPage: React.FC = () => {
             </div>
 
             {/* Mint Capability Token */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
               <h2 className="text-xs font-semibold flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-indigo-500" />
+                <KeyRound className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                 Session Capability Tokens
               </h2>
 
@@ -373,34 +373,34 @@ export const ProjectsPage: React.FC = () => {
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="Client (e.g. claude-code, cursor)"
-                  className="w-40 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs"
+                  className="w-40 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <input
                   value={scopesInput}
                   onChange={(e) => setScopesInput(e.target.value)}
                   placeholder="Comma-separated scopes"
-                  className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-1.5 text-xs font-mono"
+                  className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                 >
                   Mint Token
                 </button>
               </form>
 
               {mintedToken && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
                   <div className="text-[11px] font-medium text-emerald-500">
                     New Capability Token (copy now):
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <code className="text-xs font-mono break-all text-zinc-200">
+                    <code className="text-xs font-mono break-all text-zinc-800 dark:text-zinc-200">
                       {mintedToken}
                     </code>
                     <button
                       onClick={() => copyText('token', mintedToken)}
-                      className="p-1.5 rounded bg-zinc-800 text-zinc-200 cursor-pointer shrink-0"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-zinc-900 text-zinc-200 cursor-pointer shrink-0"
                     >
                       {copiedKey === 'token' ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -412,40 +412,42 @@ export const ProjectsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="space-y-1.5 pt-1">
-                {capabilities.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs"
-                  >
-                    <div>
-                      <span className="font-medium">{c.client_name}</span>
-                      <span className="text-zinc-400 ml-2 text-[11px]">
-                        expires {new Date(c.expires_at).toLocaleString()}
-                      </span>
+              {capabilities.length > 0 && (
+                <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06] border-t border-black/[0.06] dark:border-white/[0.06] pt-1">
+                  {capabilities.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between py-2.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium">{c.client_name}</span>
+                        <span className="text-zinc-400 ml-2 text-[11px]">
+                          expires {new Date(c.expires_at).toLocaleString()}
+                        </span>
+                      </div>
+                      {c.revoked_at ? (
+                        <span className="text-[10px] text-rose-500 uppercase">
+                          revoked
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => handleRevoke(c.id)}
+                          className="text-xs text-rose-500 hover:underline cursor-pointer"
+                        >
+                          Revoke
+                        </button>
+                      )}
                     </div>
-                    {c.revoked_at ? (
-                      <span className="text-[10px] text-red-500 uppercase">
-                        revoked
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => handleRevoke(c.id)}
-                        className="text-xs text-red-500 hover:underline cursor-pointer"
-                      >
-                        Revoke
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Auto-Install MCP & Config */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+            <div className="rounded-2xl backdrop-blur-xl bg-white/60 dark:bg-white/[0.035] border border-black/[0.07] dark:border-white/[0.08] p-5 space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h2 className="text-xs font-semibold flex items-center gap-1.5">
-                  <Plug className="w-3.5 h-3.5 text-indigo-500" />
+                  <Plug className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                   Auto-Install MCP
                 </h2>
                 <div className="flex items-center gap-1.5">
@@ -460,7 +462,7 @@ export const ProjectsPage: React.FC = () => {
                       key={c.id}
                       onClick={() => handleInstallMcp(c.id)}
                       disabled={installingClient !== null}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+                      className="h-8 px-3 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
                     >
                       {installingClient === c.id ? 'Installing…' : c.label}
                     </button>
@@ -469,13 +471,13 @@ export const ProjectsPage: React.FC = () => {
               </div>
 
               {installError && (
-                <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
                   {installError}
                 </div>
               )}
 
               {installResult && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
                   Installed {installResult.client} MCP config at{' '}
                   <code className="font-mono underline">
                     {installResult.configPath}
@@ -489,7 +491,7 @@ export const ProjectsPage: React.FC = () => {
                 </span>
                 <button
                   onClick={() => copyText('mcp', mcpSnippet)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs cursor-pointer"
+                  className="h-8 flex items-center gap-1 px-2.5 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs transition-all duration-150 cursor-pointer"
                 >
                   {copiedKey === 'mcp' ? (
                     <>
@@ -504,7 +506,7 @@ export const ProjectsPage: React.FC = () => {
                   )}
                 </button>
               </div>
-              <pre className="font-mono text-xs bg-zinc-950 text-zinc-200 p-3 rounded-lg overflow-x-auto">
+              <pre className="font-mono text-xs bg-zinc-950/90 text-zinc-200 p-3.5 rounded-xl border border-white/[0.06] overflow-x-auto">
                 {mcpSnippet}
               </pre>
             </div>
@@ -551,20 +553,20 @@ const CreateProjectModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4"
+        className="w-full max-w-md rounded-2xl backdrop-blur-2xl bg-white/85 dark:bg-zinc-950/85 border border-black/[0.08] dark:border-white/[0.12] p-6 space-y-4 shadow-2xl transition-all duration-150"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Create Project</h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-zinc-400 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-all duration-150 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -575,20 +577,20 @@ const CreateProjectModal: React.FC<{
           placeholder="Project name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+          className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
         />
         <input
           placeholder="Root path (e.g. /Users/you/code/app)"
           value={rootPath}
           onChange={(e) => setRootPath(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm font-mono"
+          className="w-full h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-white/20"
         />
         <textarea
           rows={2}
           placeholder="Description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm"
+          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-white/20"
         />
 
         <div className="flex items-center gap-4 text-xs">
@@ -614,13 +616,13 @@ const CreateProjectModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
           >
             Create
           </button>
