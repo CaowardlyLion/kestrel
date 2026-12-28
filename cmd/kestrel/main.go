@@ -130,6 +130,7 @@ func runServe(args []string) error {
 	sched := scheduler.New(store)
 	mcpBridge := mcp.NewBridge(store, memEng)
 	nightRunner := scheduler.NewNightRunner(store, projectDocIndexerAdapter{mem: memEng})
+	nightRunner.SetRecallTester(memEng)
 	meetingSvc := agent.NewMeetingService(store, router, memEng)
 
 	srv := api.NewServer(cfg, store, authSvc, router, memEng, sb, toolReg, agentEng, workers, sched, mcpBridge)

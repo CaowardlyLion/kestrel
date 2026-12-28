@@ -45,6 +45,8 @@ export const ProjectsPage: React.FC = () => {
   const [mintedToken, setMintedToken] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [syncingTasks, setSyncingTasks] = useState(false);
+  const [taskSyncErr, setTaskSyncErr] = useState<string | null>(null);
 
   // Docs indexing state
   const [docs, setDocs] = useState<ProjectDocItem[]>([]);
@@ -91,6 +93,7 @@ export const ProjectsPage: React.FC = () => {
       loadProjectSummaries(selectedId);
       setMintedToken(null);
       setSyncMsg(null);
+      setTaskSyncErr(null);
       setDocReport(null);
       setDocError(null);
       setInstallResult(null);
@@ -206,11 +209,31 @@ export const ProjectsPage: React.FC = () => {
   const handleSyncFiles = async () => {
     if (!selectedProject) return;
     setSyncMsg(null);
+    setTaskSyncErr(null);
     try {
       const res = await api.syncProjectFiles(selectedProject.id);
       setSyncMsg(res?.message || 'Synced AGENTS.md & project context.');
     } catch (err) {
       setSyncMsg(err instanceof Error ? err.message : 'Sync failed');
+    }
+  };
+
+  const handleSyncTasks = async () => {
+    if (!selectedProject || syncingTasks) return;
+    setSyncingTasks(true);
+    setSyncMsg(null);
+    setTaskSyncErr(null);
+    try {
+      const rep = await api.syncProjectTasks(selectedProject.id);
+      setSyncMsg(
+        `Synced ${rep.file_path}: ${rep.exported} exported, ${rep.imported} imported, ${rep.updated} updated.`,
+      );
+    } catch (err) {
+      setTaskSyncErr(
+        err instanceof Error ? err.message : 'tasks.md sync failed',
+      );
+    } finally {
+      setSyncingTasks(false);
     }
   };
 
@@ -406,6 +429,14 @@ export const ProjectsPage: React.FC = () => {
                   {indexingDocs ? 'Indexing…' : 'Index Docs'}
                 </button>
                 <button
+                  onClick={handleSyncTasks}
+                  disabled={syncingTasks}
+                  className="h-9 flex items-center gap-1.5 px-3.5 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingTasks ? 'animate-spin' : ''}`} />
+                  {syncingTasks ? 'Syncing…' : 'Sync tasks.md'}
+                </button>
+                <button
                   onClick={handleSyncFiles}
                   className="h-9 flex items-center gap-1.5 px-3.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer"
                 >
@@ -459,6 +490,11 @@ export const ProjectsPage: React.FC = () => {
             {syncMsg && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-500">
                 {syncMsg}
+              </div>
+            )}
+            {taskSyncErr && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500">
+                {taskSyncErr}
               </div>
             )}
 
@@ -661,12 +697,15 @@ export const ProjectsPage: React.FC = () => {
                   <Plug className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-300" />
                   Auto-Install MCP
                 </h2>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center flex-wrap gap-1.5">
                   {(
                     [
                       { id: 'claude-code', label: 'Claude Code' },
                       { id: 'cursor', label: 'Cursor' },
                       { id: 'antigravity', label: 'Antigravity' },
+                      { id: 'codex', label: 'Codex' },
+                      { id: 'copilot', label: 'Copilot' },
+                      { id: 'gemini', label: 'Gemini CLI' },
                     ] as { id: McpClientName; label: string }[]
                   ).map((c) => (
                     <button

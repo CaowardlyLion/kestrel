@@ -43,6 +43,25 @@ type projectSummaryItem struct {
 	CreatedAt string `json:"created_at"`
 }
 
+func (s *Server) handleSyncProjectTasks(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	proj, err := s.store.GetProject(r.Context(), id)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	if strings.TrimSpace(proj.RootPath) == "" {
+		writeError(w, http.StatusBadRequest, "project root_path is required")
+		return
+	}
+	report, err := memory.SyncTasksFile(r.Context(), s.store, proj.ID, proj.RootPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 func (s *Server) handleIndexProjectDocs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	report, err := s.mem.IndexProjectDocs(r.Context(), id)

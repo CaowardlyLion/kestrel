@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Sun, Moon, Box, Loader2, Plus, Trash2, Server } from 'lucide-react';
+import { Save, Sun, Moon, Box, Loader2, Plus, Trash2, Server, Download } from 'lucide-react';
 import { api } from '../api/client';
 import type { CustomProvider, HealthResponse, SettingsMap } from '../api/types';
 import { useAppStore } from '../stores/appStore';
@@ -18,6 +18,8 @@ export const SettingsPage: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [pullingModel, setPullingModel] = useState(false);
+  const [pullStatus, setPullStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [customProviders, setCustomProviders] = useState<CustomProvider[]>([]);
   const [newProvider, setNewProvider] = useState({
@@ -91,6 +93,27 @@ export const SettingsPage: React.FC = () => {
       setSavedMsg(err instanceof Error ? err.message : 'Save failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handlePullModel = async () => {
+    if (pullingModel) return;
+    setPullingModel(true);
+    setPullStatus(null);
+    const model = String(settings.embedding_model || '').trim() || undefined;
+    try {
+      const res = await api.pullOllamaModel(model);
+      setPullStatus({
+        ok: true,
+        message: `${res.model}: ${res.status || 'pulled'}`,
+      });
+    } catch (err) {
+      setPullStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Pull failed',
+      });
+    } finally {
+      setPullingModel(false);
     }
   };
 
@@ -248,13 +271,37 @@ export const SettingsPage: React.FC = () => {
                 <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                   Embedding Model
                 </label>
-                <input
-                  value={String(settings.embedding_model || 'nomic-embed-text')}
-                  onChange={(e) =>
-                    setSettings({ ...settings, embedding_model: e.target.value })
-                  }
-                  className={inputCls}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    value={String(settings.embedding_model || 'nomic-embed-text')}
+                    onChange={(e) =>
+                      setSettings({ ...settings, embedding_model: e.target.value })
+                    }
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePullModel}
+                    disabled={pullingModel}
+                    className="h-9 shrink-0 inline-flex items-center gap-1.5 px-3 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
+                  >
+                    {pullingModel ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    {pullingModel ? 'Pulling…' : 'Pull Model'}
+                  </button>
+                </div>
+                {pullStatus && (
+                  <p
+                    className={`text-[11px] mt-1.5 ${
+                      pullStatus.ok ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
+                    {pullStatus.message}
+                  </p>
+                )}
               </div>
             </div>
 

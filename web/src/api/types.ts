@@ -382,6 +382,8 @@ export interface NightReport {
   chunks_indexed: number;
   summaries_written: number;
   duplicate_memories: number;
+  self_tests_passed?: number;
+  self_tests_total?: number;
   errors?: string[];
 }
 
@@ -397,7 +399,26 @@ export interface ProjectSummary {
   [key: string]: unknown;
 }
 
-export type McpClientName = 'claude-code' | 'cursor' | 'antigravity';
+export type McpClientName =
+  | 'claude-code'
+  | 'cursor'
+  | 'antigravity'
+  | 'codex'
+  | 'copilot'
+  | 'gemini';
+
+export interface TaskSyncReport {
+  file_path: string;
+  exported: number;
+  imported: number;
+  updated: number;
+}
+
+export interface OllamaPullResponse {
+  ok: boolean;
+  model: string;
+  status: string;
+}
 
 export interface McpInstallResponse {
   config_path: string;

@@ -367,6 +367,12 @@ export const MemoryPage: React.FC = () => {
                 <span>Projects indexed: {nightReport.projects_indexed}</span>
                 <span>Summaries written: {nightReport.summaries_written}</span>
                 <span>Duplicates: {nightReport.duplicate_memories}</span>
+                {(nightReport.self_tests_total ?? 0) > 0 && (
+                  <span>
+                    Recall self-tests: {nightReport.self_tests_passed ?? 0} /{' '}
+                    {nightReport.self_tests_total}
+                  </span>
+                )}
                 {nightReport.finished_at && (
                   <span className="text-zinc-400">
                     {new Date(nightReport.finished_at).toLocaleString()}

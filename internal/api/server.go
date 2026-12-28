@@ -94,6 +94,9 @@ func NewServer(
 	if toolReg != nil && s.mcpClient != nil {
 		toolReg.SetMCPManager(s.mcpClient)
 	}
+	if s.night != nil && mem != nil {
+		s.night.SetRecallTester(mem)
+	}
 
 	apiMux := http.NewServeMux()
 	s.registerAPIRoutes(apiMux)
@@ -197,6 +200,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", s.handleUpdateSettings)
+	mux.HandleFunc("POST /api/ollama/pull", s.handleOllamaPull)
 
 	// Agents
 	mux.HandleFunc("GET /api/agents", s.handleListAgents)
@@ -226,6 +230,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/file", s.handleProjectFile)
 	mux.HandleFunc("GET /api/projects/{id}/git-diff", s.handleProjectGitDiff)
 	mux.HandleFunc("POST /api/projects/{id}/sync-files", s.handleSyncProjectFiles)
+	mux.HandleFunc("POST /api/projects/{id}/sync-tasks", s.handleSyncProjectTasks)
 	mux.HandleFunc("POST /api/projects/{id}/index-docs", s.handleIndexProjectDocs)
 	mux.HandleFunc("GET /api/projects/{id}/docs", s.handleListProjectDocs)
 	mux.HandleFunc("POST /api/projects/{id}/docs/search", s.handleSearchProjectDocs)

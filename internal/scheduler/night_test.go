@@ -23,6 +23,17 @@ func (m *mockDocIndexer) IndexProjectDocs(_ context.Context, projectID string) (
 	return m.chunksByProject[projectID], nil
 }
 
+type mockRecallTester struct {
+	passed int
+	total  int
+	calls  int
+}
+
+func (m *mockRecallTester) TestAnsweredQuestions(_ context.Context) (int, int) {
+	m.calls++
+	return m.passed, m.total
+}
+
 func TestNightRunner_RunNow(t *testing.T) {
 	store, err := db.Open(":memory:", []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -69,6 +80,8 @@ func TestNightRunner_RunNow(t *testing.T) {
 	}
 
 	runner := NewNightRunner(store, indexer)
+	tester := &mockRecallTester{passed: 4, total: 5}
+	runner.SetRecallTester(tester)
 	if runner.LastReport() != nil {
 		t.Fatalf("expected nil LastReport before first run")
 	}
@@ -92,6 +105,9 @@ func TestNightRunner_RunNow(t *testing.T) {
 	}
 	if rep.DuplicateMemories != 1 {
 		t.Fatalf("expected DuplicateMemories=1, got %d", rep.DuplicateMemories)
+	}
+	if rep.SelfTestsPassed != 4 || rep.SelfTestsTotal != 5 || tester.calls != 1 {
+		t.Fatalf("expected self tests 4/5 (calls=1), got %d/%d (calls=%d)", rep.SelfTestsPassed, rep.SelfTestsTotal, tester.calls)
 	}
 	if len(rep.Errors) != 1 || !strings.Contains(rep.Errors[0], "disk read failed") {
 		t.Fatalf("expected 1 indexer error, got %v", rep.Errors)
@@ -142,7 +158,7 @@ func TestNightRunner_NilIndexerAndStartStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunNow nil indexer: %v", err)
 	}
-	if rep.ProjectsIndexed != 0 || len(rep.Errors) != 0 {
+	if rep.ProjectsIndexed != 0 || rep.SelfTestsPassed != 0 || rep.SelfTestsTotal != 0 || len(rep.Errors) != 0 {
 		t.Fatalf("unexpected report: %+v", rep)
 	}
 

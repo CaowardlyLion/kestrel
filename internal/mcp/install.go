@@ -7,17 +7,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 const (
 	kestrelMCPServerKey = "kestrel-memory"
 	defaultBackendURL   = "http://127.0.0.1:18789"
+	codexSectionPrefix  = "mcp_servers." + kestrelMCPServerKey
 )
 
 // InstallClientConfig registers or updates the "kestrel-memory" MCP server entry
-// for the given client ("claude-code", "cursor", or "antigravity") under homeDir.
-// It preserves all existing JSON keys and other mcpServers entries, creates a .bak
+// for the given client ("claude-code", "cursor", "antigravity", "codex", "copilot",
+// or "gemini") under homeDir.
+// It preserves all existing keys/sections and other MCP server entries, creates a .bak
 // backup before overwriting an existing file, and writes atomically.
 func InstallClientConfig(homeDir, client, binaryPath, capToken, backendURL string) (string, error) {
 	configPath, err := clientConfigPath(homeDir, client)
@@ -32,6 +35,10 @@ func InstallClientConfig(homeDir, client, binaryPath, capToken, backendURL strin
 	}
 	if strings.TrimSpace(backendURL) == "" {
 		backendURL = defaultBackendURL
+	}
+
+	if client == "codex" {
+		return installCodexTOMLConfig(configPath, binaryPath, capToken, backendURL)
 	}
 
 	root, origBytes, existed, mode, err := readConfigJSON(configPath)
@@ -65,6 +72,9 @@ func UninstallClientConfig(homeDir, client string) (string, error) {
 	configPath, err := clientConfigPath(homeDir, client)
 	if err != nil {
 		return "", err
+	}
+	if client == "codex" {
+		return uninstallCodexTOMLConfig(configPath)
 	}
 
 	root, origBytes, existed, mode, err := readConfigJSON(configPath)
@@ -107,6 +117,12 @@ func clientConfigPath(homeDir, client string) (string, error) {
 		return filepath.Join(homeDir, ".cursor", "mcp.json"), nil
 	case "antigravity":
 		return filepath.Join(homeDir, ".gemini", "config", "mcp_config.json"), nil
+	case "codex":
+		return filepath.Join(homeDir, ".codex", "config.toml"), nil
+	case "copilot":
+		return filepath.Join(homeDir, ".copilot", "mcp-config.json"), nil
+	case "gemini":
+		return filepath.Join(homeDir, ".gemini", "settings.json"), nil
 	default:
 		return "", fmt.Errorf("mcp: unsupported client %q", client)
 	}
@@ -148,6 +164,15 @@ func getOrInitMCPServers(root map[string]any) (map[string]any, error) {
 }
 
 func writeConfigAtomically(path string, root map[string]any, origBytes []byte, existed bool, mode os.FileMode) error {
+	encoded, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return fmt.Errorf("mcp: marshal config: %w", err)
+	}
+	encoded = append(encoded, '\n')
+	return writeBytesAtomically(path, encoded, origBytes, existed, mode)
+}
+
+func writeBytesAtomically(path string, encoded, origBytes []byte, existed bool, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mcp: create config dir %s: %w", dir, err)
@@ -159,12 +184,6 @@ func writeConfigAtomically(path string, root map[string]any, origBytes []byte, e
 			return fmt.Errorf("mcp: write backup %s: %w", bakPath, err)
 		}
 	}
-
-	encoded, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return fmt.Errorf("mcp: marshal config: %w", err)
-	}
-	encoded = append(encoded, '\n')
 
 	tmp, err := os.CreateTemp(dir, ".kestrel-mcp-*.tmp")
 	if err != nil {
@@ -199,4 +218,135 @@ func writeConfigAtomically(path string, root map[string]any, origBytes []byte, e
 	}
 	cleanup = false
 	return nil
+}
+
+func installCodexTOMLConfig(configPath, binaryPath, capToken, backendURL string) (string, error) {
+	origBytes, existed, mode, err := readConfigBytes(configPath)
+	if err != nil {
+		return "", err
+	}
+
+	cleaned, _ := removeTOMLSection(string(origBytes), codexSectionPrefix)
+	cleaned = strings.TrimRight(cleaned, "\r\n")
+
+	block := renderCodexTOMLBlock(binaryPath, capToken, backendURL)
+	var updated string
+	if cleaned == "" {
+		updated = block
+	} else {
+		updated = cleaned + "\n\n" + block
+	}
+
+	if err := writeBytesAtomically(configPath, []byte(updated), origBytes, existed, mode); err != nil {
+		return "", err
+	}
+	return configPath, nil
+}
+
+func uninstallCodexTOMLConfig(configPath string) (string, error) {
+	origBytes, existed, mode, err := readConfigBytes(configPath)
+	if err != nil {
+		return "", err
+	}
+	if !existed {
+		return configPath, nil
+	}
+
+	cleaned, removed := removeTOMLSection(string(origBytes), codexSectionPrefix)
+	if !removed {
+		return configPath, nil
+	}
+
+	if err := writeBytesAtomically(configPath, []byte(cleaned), origBytes, existed, mode); err != nil {
+		return "", err
+	}
+	return configPath, nil
+}
+
+func readConfigBytes(path string) ([]byte, bool, os.FileMode, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, 0o600, nil
+		}
+		return nil, false, 0, fmt.Errorf("mcp: stat %s: %w", path, err)
+	}
+	origBytes, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, 0, fmt.Errorf("mcp: read %s: %w", path, err)
+	}
+	return origBytes, true, info.Mode().Perm(), nil
+}
+
+func renderCodexTOMLBlock(binaryPath, capToken, backendURL string) string {
+	return fmt.Sprintf(
+		"[%s]\ncommand = %s\nargs = [\"mcp\", \"--client\", \"codex\", \"--url\", %s]\nenv = { KESTREL_SESSION_CAPABILITY = %s }\n",
+		codexSectionPrefix,
+		strconv.Quote(binaryPath),
+		strconv.Quote(backendURL),
+		strconv.Quote(capToken),
+	)
+}
+
+func removeTOMLSection(content, sectionPrefix string) (string, bool) {
+	if content == "" {
+		return "", false
+	}
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+
+	var kept []string
+	inTarget := false
+	removed := false
+
+	for _, line := range lines {
+		if name, ok := tomlTableHeaderName(line); ok {
+			unquoted := strings.ReplaceAll(name, "\"", "")
+			if unquoted == sectionPrefix || strings.HasPrefix(unquoted, sectionPrefix+".") {
+				inTarget = true
+				removed = true
+				continue
+			}
+			inTarget = false
+		}
+		if inTarget {
+			continue
+		}
+		kept = append(kept, line)
+	}
+
+	if !removed {
+		return content, false
+	}
+
+	// Collapse trailing blank lines and ensure single trailing newline if non-empty.
+	out := strings.TrimRight(strings.Join(kept, "\n"), "\n")
+	if out == "" {
+		return "", true
+	}
+	return out + "\n", true
+}
+
+func tomlTableHeaderName(line string) (string, bool) {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, "[") {
+		return "", false
+	}
+	isArrayTable := strings.HasPrefix(trimmed, "[[")
+	openLen := 1
+	closeToken := "]"
+	if isArrayTable {
+		openLen = 2
+		closeToken = "]]"
+	}
+	endIdx := strings.Index(trimmed[openLen:], closeToken)
+	if endIdx < 0 {
+		return "", false
+	}
+	name := strings.TrimSpace(trimmed[openLen : openLen+endIdx])
+	rest := strings.TrimSpace(trimmed[openLen+endIdx+len(closeToken):])
+	if rest != "" && !strings.HasPrefix(rest, "#") {
+		return "", false
+	}
+	return name, name != ""
 }

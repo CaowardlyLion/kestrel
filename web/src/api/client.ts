@@ -25,6 +25,7 @@ import type {
   MemoryVersion,
   MessageSearchHit,
   NightReport,
+  OllamaPullResponse,
   OpenQuestion,
   PinnedFact,
   Project,
@@ -41,6 +42,7 @@ import type {
   SetupStatus,
   Task,
   TaskRun,
+  TaskSyncReport,
   ToolApproval,
   UsageSummary,
   Workflow,
@@ -239,6 +241,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),
+  pullOllamaModel: (model?: string) =>
+    apiFetch<OllamaPullResponse>('/api/ollama/pull', {
+      method: 'POST',
+      body: JSON.stringify(model ? { model } : {}),
+    }),
 
   // Agents
   listAgents: () => apiFetch<Agent[]>('/api/agents'),
@@ -321,6 +328,10 @@ export const api = {
       `/api/projects/${id}/sync-files`,
       { method: 'POST' },
     ),
+  syncProjectTasks: (id: string) =>
+    apiFetch<TaskSyncReport>(`/api/projects/${id}/sync-tasks`, {
+      method: 'POST',
+    }),
   listProjectCapabilities: (id: string) =>
     apiFetch<SessionCapability[]>(`/api/projects/${id}/capabilities`),
   createProjectCapability: (

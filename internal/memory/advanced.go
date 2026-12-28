@@ -528,6 +528,60 @@ func (e *Engine) AnswerOpenQuestion(ctx context.Context, id, answer string) (*db
 	return res.Memory, nil
 }
 
+// TestAnsweredQuestions verifies that answered open questions still recall their
+// saved memory within the top 3 results (used by NightRunner self-tests).
+func (e *Engine) TestAnsweredQuestions(ctx context.Context) (passed, total int) {
+	if e == nil || e.store == nil || e.store.DB() == nil {
+		return 0, 0
+	}
+	if err := e.ensureOpenQuestionsTable(ctx); err != nil {
+		return 0, 0
+	}
+	rows, err := e.store.DB().QueryContext(ctx, `
+		SELECT project_id, question, memory_id
+		FROM memory_open_questions
+		WHERE status = 'answered' AND memory_id != ''
+		ORDER BY answered_at DESC
+		LIMIT 50
+	`)
+	if err != nil {
+		return 0, 0
+	}
+	type item struct {
+		projectID string
+		question  string
+		memoryID  string
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.projectID, &it.question, &it.memoryID); err == nil {
+			items = append(items, it)
+		}
+	}
+	_ = rows.Close()
+
+	for _, it := range items {
+		total++
+		results, err := e.Recall(ctx, RecallRequest{
+			Query:        it.question,
+			ProjectID:    it.projectID,
+			IsLocalModel: true,
+			Limit:        3,
+		})
+		if err != nil {
+			continue
+		}
+		for _, r := range results {
+			if r.Memory != nil && r.Memory.ID == it.memoryID {
+				passed++
+				break
+			}
+		}
+	}
+	return passed, total
+}
+
 func extractCandidateEntities(text string) []string {
 	var entities []string
 

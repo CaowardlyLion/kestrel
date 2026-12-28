@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -78,6 +81,109 @@ func checkOllamaAvailable(ctx context.Context, ollamaURL string) bool {
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode >= 200 && resp.StatusCode < 300
+}
+
+func (s *Server) handleOllamaPull(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model string `json:"model"`
+	}
+	if r.Body != nil {
+		if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+
+	ctx := r.Context()
+	ollamaURL := ""
+	embedModel := ""
+	if s.cfg != nil {
+		ollamaURL = s.cfg.OllamaURL
+		embedModel = s.cfg.EmbedModel
+	}
+	if s.store != nil {
+		if st, err := s.store.GetSetting(ctx, "ollama_url"); err == nil && strings.TrimSpace(st.Value) != "" {
+			ollamaURL = strings.TrimSpace(st.Value)
+		}
+		if st, err := s.store.GetSetting(ctx, "embedding_model"); err == nil && strings.TrimSpace(st.Value) != "" {
+			embedModel = strings.TrimSpace(st.Value)
+		}
+	}
+	if strings.TrimSpace(ollamaURL) == "" {
+		writeError(w, http.StatusBadRequest, "ollama_url is not configured")
+		return
+	}
+
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		model = strings.TrimSpace(embedModel)
+	}
+	if model == "" {
+		model = "qwen3-embedding:0.6b"
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"name":   model,
+		"stream": false,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	pullCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	endpoint := strings.TrimRight(ollamaURL, "/") + "/api/pull"
+	httpReq, err := http.NewRequestWithContext(pullCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("ollama pull failed: %v", err))
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("read ollama response: %v", err))
+		return
+	}
+
+	var pullResp map[string]any
+	if len(body) > 0 {
+		_ = json.Unmarshal(body, &pullResp)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if errMsg, ok := pullResp["error"].(string); ok && errMsg != "" {
+			writeError(w, http.StatusBadGateway, errMsg)
+			return
+		}
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("ollama pull returned status %d", resp.StatusCode))
+		return
+	}
+	if errMsg, ok := pullResp["error"].(string); ok && errMsg != "" {
+		writeError(w, http.StatusBadGateway, errMsg)
+		return
+	}
+
+	status := "success"
+	if sVal, ok := pullResp["status"].(string); ok && sVal != "" {
+		status = sVal
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"model":  model,
+		"status": status,
+	})
 }
 
 func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {

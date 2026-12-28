@@ -21,6 +21,11 @@ type ProjectDocIndexer interface {
 	IndexProjectDocs(ctx context.Context, projectID string) (int, error)
 }
 
+// RecallTester runs a nightly self-test over answered questions and returns passed/total counts.
+type RecallTester interface {
+	TestAnsweredQuestions(ctx context.Context) (passed, total int)
+}
+
 // NightReport summarizes a single nightly maintenance run.
 type NightReport struct {
 	StartedAt         string   `json:"started_at"`
@@ -29,6 +34,8 @@ type NightReport struct {
 	ChunksIndexed     int      `json:"chunks_indexed"`
 	SummariesWritten  int      `json:"summaries_written"`
 	DuplicateMemories int      `json:"duplicate_memories"`
+	SelfTestsPassed   int      `json:"self_tests_passed"`
+	SelfTestsTotal    int      `json:"self_tests_total"`
 	Errors            []string `json:"errors,omitempty"`
 }
 
@@ -39,9 +46,17 @@ type NightRunner struct {
 	indexer ProjectDocIndexer
 
 	mu         sync.Mutex
+	tester     RecallTester
 	cron       *cron.Cron
 	baseCtx    context.Context
 	lastReport *NightReport
+}
+
+// SetRecallTester configures an optional RecallTester for nightly recall self-tests.
+func (r *NightRunner) SetRecallTester(t RecallTester) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tester = t
 }
 
 // NewNightRunner creates a NightRunner backed by store and an optional ProjectDocIndexer.
@@ -117,6 +132,16 @@ func (r *NightRunner) RunNow(ctx context.Context) (*NightReport, error) {
 		report.Errors = append(report.Errors, fmt.Sprintf("count duplicate memories: %v", err))
 	} else {
 		report.DuplicateMemories = dups
+	}
+
+	// (d) Optional recall self-test.
+	r.mu.Lock()
+	tester := r.tester
+	r.mu.Unlock()
+	if tester != nil {
+		passed, total := tester.TestAnsweredQuestions(ctx)
+		report.SelfTestsPassed = passed
+		report.SelfTestsTotal = total
 	}
 
 	report.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
