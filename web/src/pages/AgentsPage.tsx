@@ -7,6 +7,7 @@ import {
   Sparkles,
   Shield,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
@@ -30,6 +31,31 @@ const DEFAULT_TOOLS = [
 
 const PROVIDERS = ['omlx', 'ollama', 'anthropic', 'openai', 'gemini', 'cli:claude', 'cli:codex', 'cli:agy'];
 
+const FALLBACK_MODELS: Record<string, string[]> = {
+  anthropic: [
+    'claude-sonnet-4-20250514',
+    'claude-opus-4-20250514',
+    'claude-3-5-haiku-20241022',
+  ],
+  openai: ['gpt-4.1', 'gpt-4.1-mini', 'o3-mini'],
+  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+  ollama: ['qwen3:8b'],
+  'cli:claude': ['sonnet', 'opus', 'haiku'],
+  'cli:codex': ['default'],
+  'cli:agy': ['default'],
+};
+
+function getModelsForProvider(
+  provider: string,
+  liveMap: Record<string, string[]>,
+): string[] {
+  const live = liveMap[provider];
+  if (Array.isArray(live) && live.length > 0) {
+    return live;
+  }
+  return FALLBACK_MODELS[provider] ?? [];
+}
+
 export const AgentsPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);
   const refreshGlobalData = useAppStore((s) => s.refreshGlobalData);
@@ -46,6 +72,8 @@ export const AgentsPage: React.FC = () => {
   const [providerModels, setProviderModels] = useState<Record<string, string[]>>(
     {},
   );
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [customModelMode, setCustomModelMode] = useState(false);
 
   // Skills state
   const [skills, setSkills] = useState<AgentSkill[]>([]);
@@ -59,27 +87,34 @@ export const AgentsPage: React.FC = () => {
   const [grants, setGrants] = useState<AgentToolGrant[]>([]);
   const [customTool, setCustomTool] = useState('');
 
+  const fetchProviderModels = async () => {
+    setRefreshingModels(true);
+    try {
+      const res = await api.listProviderModels();
+      const map: Record<string, string[]> = {};
+      if (res?.providers) {
+        for (const [k, v] of Object.entries(res.providers)) {
+          map[k] = Array.isArray(v)
+            ? v.map((item) => (typeof item === 'string' ? item : item.id))
+            : [];
+        }
+      }
+      if (Array.isArray(res?.models)) {
+        for (const m of res.models) {
+          if (!map[m.provider]) map[m.provider] = [];
+          if (!map[m.provider].includes(m.id)) map[m.provider].push(m.id);
+        }
+      }
+      setProviderModels(map);
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
+
   useEffect(() => {
-    api
-      .listProviderModels()
-      .then((res) => {
-        const map: Record<string, string[]> = {};
-        if (res?.providers) {
-          for (const [k, v] of Object.entries(res.providers)) {
-            map[k] = Array.isArray(v)
-              ? v.map((item) => (typeof item === 'string' ? item : item.id))
-              : [];
-          }
-        }
-        if (Array.isArray(res?.models)) {
-          for (const m of res.models) {
-            if (!map[m.provider]) map[m.provider] = [];
-            if (!map[m.provider].includes(m.id)) map[m.provider].push(m.id);
-          }
-        }
-        setProviderModels(map);
-      })
-      .catch(() => {});
+    fetchProviderModels();
   }, []);
 
   useEffect(() => {
@@ -98,6 +133,7 @@ export const AgentsPage: React.FC = () => {
       setSkills([]);
       setGrants([]);
     }
+    setCustomModelMode(false);
     setStatusMsg(null);
   }, [selectedId, agents]);
 
@@ -222,7 +258,28 @@ export const AgentsPage: React.FC = () => {
     setCustomTool('');
   };
 
-  const availableModels = providerModels[form.provider || 'ollama'] || [];
+  const currentProvider = form.provider || 'ollama';
+  const baseModels = getModelsForProvider(currentProvider, providerModels);
+  const modelOptions =
+    !customModelMode && form.model && !baseModels.includes(form.model)
+      ? [form.model, ...baseModels]
+      : baseModels;
+
+  const handleProviderChange = (newProvider: string) => {
+    const nextModels = getModelsForProvider(newProvider, providerModels);
+    const currentModel = form.model || '';
+    const belongsToNewProvider =
+      currentModel !== '' && nextModels.includes(currentModel);
+    const nextModel = belongsToNewProvider
+      ? currentModel
+      : (nextModels[0] ?? '');
+    setCustomModelMode(false);
+    setForm({
+      ...form,
+      provider: newProvider,
+      model: nextModel,
+    });
+  };
 
   return (
     <div className="h-full flex overflow-hidden">
@@ -361,10 +418,8 @@ export const AgentsPage: React.FC = () => {
                         Provider
                       </label>
                       <select
-                        value={form.provider || 'ollama'}
-                        onChange={(e) =>
-                          setForm({ ...form, provider: e.target.value })
-                        }
+                        value={currentProvider}
+                        onChange={(e) => handleProviderChange(e.target.value)}
                         className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
                       >
                         {PROVIDERS.map((p) => (
@@ -378,19 +433,58 @@ export const AgentsPage: React.FC = () => {
                       <label className="block text-xs font-medium text-zinc-500 mb-1">
                         Model
                       </label>
-                      <input
-                        list="kestrel-models-list"
-                        value={form.model || ''}
-                        onChange={(e) =>
-                          setForm({ ...form, model: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm font-mono"
-                      />
-                      <datalist id="kestrel-models-list">
-                        {availableModels.map((m) => (
-                          <option key={m} value={m} />
-                        ))}
-                      </datalist>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={customModelMode ? '__custom__' : form.model || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '__custom__') {
+                              setCustomModelMode(true);
+                            } else {
+                              setCustomModelMode(false);
+                              setForm({ ...form, model: val });
+                            }
+                          }}
+                          className="flex-1 min-w-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm font-mono"
+                        >
+                          {!customModelMode &&
+                            !form.model &&
+                            modelOptions.length === 0 && (
+                              <option value="" disabled>
+                                Select a model…
+                              </option>
+                            )}
+                          {modelOptions.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                          <option value="__custom__">Custom model...</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={fetchProviderModels}
+                          disabled={refreshingModels}
+                          title="Refresh available models"
+                          className="shrink-0 p-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 ${refreshingModels ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                      </div>
+                      {customModelMode && (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={form.model || ''}
+                          onChange={(e) =>
+                            setForm({ ...form, model: e.target.value })
+                          }
+                          placeholder="Enter custom model ID…"
+                          className="mt-2 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm font-mono"
+                        />
+                      )}
                     </div>
                   </div>
 
