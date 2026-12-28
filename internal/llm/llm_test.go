@@ -487,3 +487,180 @@ func TestRouter(t *testing.T) {
 		t.Fatalf("unexpected ollama models from ListAllModels: %v", models["ollama"])
 	}
 }
+
+func TestVisionPayloads(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("OpenAI_oMLX", func(t *testing.T) {
+		var captured map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+				t.Fatalf("decode openai req: %v", err)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		}))
+		defer srv.Close()
+
+		p := NewNamedOpenAIProvider("omlx", "", srv.URL, true)
+		_, err := p.StreamChat(ctx, ChatRequest{
+			Model: "qwen2.5-vl",
+			Messages: []Message{
+				{Role: RoleUser, Content: "Plain text"},
+				{
+					Role:    RoleUser,
+					Content: "What is this?",
+					Images:  []string{"data:image/jpeg;base64,/9j/4AAQ", "RAWB64"},
+				},
+			},
+		}, nil)
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+
+		msgs := captured["messages"].([]any)
+		if len(msgs) != 2 {
+			t.Fatalf("expected 2 messages, got %d", len(msgs))
+		}
+		plain := msgs[0].(map[string]any)
+		if plain["content"] != "Plain text" {
+			t.Fatalf("expected plain string content, got %#v", plain["content"])
+		}
+		vision := msgs[1].(map[string]any)
+		parts := vision["content"].([]any)
+		if len(parts) != 3 {
+			t.Fatalf("expected 3 content parts, got %d: %#v", len(parts), parts)
+		}
+		p0 := parts[0].(map[string]any)
+		if p0["type"] != "text" || p0["text"] != "What is this?" {
+			t.Fatalf("unexpected text part: %#v", p0)
+		}
+		p1 := parts[1].(map[string]any)
+		if p1["type"] != "image_url" || p1["image_url"].(map[string]any)["url"] != "data:image/jpeg;base64,/9j/4AAQ" {
+			t.Fatalf("unexpected image_url part 1: %#v", p1)
+		}
+		p2 := parts[2].(map[string]any)
+		if p2["type"] != "image_url" || p2["image_url"].(map[string]any)["url"] != "data:image/png;base64,RAWB64" {
+			t.Fatalf("unexpected image_url part 2: %#v", p2)
+		}
+	})
+
+	t.Run("Ollama", func(t *testing.T) {
+		var captured map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+				t.Fatalf("decode ollama req: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = fmt.Fprintln(w, `{"message":{"role":"assistant","content":"ok"},"done":true}`)
+		}))
+		defer srv.Close()
+
+		p := NewOllamaProvider(srv.URL, "")
+		_, err := p.StreamChat(ctx, ChatRequest{
+			Model: "llava",
+			Messages: []Message{{
+				Role:    RoleUser,
+				Content: "Describe",
+				Images:  []string{"data:image/png;base64,iVBORw0KGgo=", "RAWBASE64=="},
+			}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+
+		msgs := captured["messages"].([]any)
+		m0 := msgs[0].(map[string]any)
+		if m0["content"] != "Describe" {
+			t.Fatalf("unexpected content: %#v", m0["content"])
+		}
+		imgs := m0["images"].([]any)
+		if len(imgs) != 2 || imgs[0] != "iVBORw0KGgo=" || imgs[1] != "RAWBASE64==" {
+			t.Fatalf("unexpected ollama images: %#v", imgs)
+		}
+	})
+
+	t.Run("Anthropic", func(t *testing.T) {
+		var captured map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+				t.Fatalf("decode anthropic req: %v", err)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintln(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}")
+		}))
+		defer srv.Close()
+
+		p := NewAnthropicProvider("test-key")
+		p.SetBaseURL(srv.URL)
+		_, err := p.StreamChat(ctx, ChatRequest{
+			Model: "claude-3-5-sonnet",
+			Messages: []Message{{
+				Role:    RoleUser,
+				Content: "Explain",
+				Images:  []string{"data:image/jpeg;base64,/9j/4AAQ"},
+			}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+
+		msgs := captured["messages"].([]any)
+		m0 := msgs[0].(map[string]any)
+		blocks := m0["content"].([]any)
+		if len(blocks) != 2 {
+			t.Fatalf("expected 2 blocks, got %d: %#v", len(blocks), blocks)
+		}
+		b0 := blocks[0].(map[string]any)
+		src := b0["source"].(map[string]any)
+		if b0["type"] != "image" || src["type"] != "base64" || src["media_type"] != "image/jpeg" || src["data"] != "/9j/4AAQ" {
+			t.Fatalf("unexpected image block: %#v", b0)
+		}
+		b1 := blocks[1].(map[string]any)
+		if b1["type"] != "text" || b1["text"] != "Explain" {
+			t.Fatalf("unexpected text block: %#v", b1)
+		}
+	})
+
+	t.Run("Gemini", func(t *testing.T) {
+		var captured map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+				t.Fatalf("decode gemini req: %v", err)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`)
+		}))
+		defer srv.Close()
+
+		p := NewGeminiProvider("test-key")
+		p.SetBaseURL(srv.URL)
+		_, err := p.StreamChat(ctx, ChatRequest{
+			Model: "gemini-2.5-flash",
+			Messages: []Message{{
+				Role:    RoleUser,
+				Content: "Read this",
+				Images:  []string{"data:image/webp;base64,UklGRg=="},
+			}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("StreamChat: %v", err)
+		}
+
+		contents := captured["contents"].([]any)
+		c0 := contents[0].(map[string]any)
+		parts := c0["parts"].([]any)
+		if len(parts) != 2 {
+			t.Fatalf("expected 2 parts, got %d: %#v", len(parts), parts)
+		}
+		p0 := parts[0].(map[string]any)
+		inline := p0["inlineData"].(map[string]any)
+		if inline["mimeType"] != "image/webp" || inline["data"] != "UklGRg==" {
+			t.Fatalf("unexpected inlineData: %#v", p0)
+		}
+		p1 := parts[1].(map[string]any)
+		if p1["text"] != "Read this" {
+			t.Fatalf("unexpected text part: %#v", p1)
+		}
+	})
+}

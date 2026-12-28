@@ -133,8 +133,14 @@ func TestBuildSystemPrompt(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("memEng.Save: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(projDir, "README.md"), []byte("# Architecture\n\nKestrel uses SQLite WAL mode and local embeddings.\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	if _, err := memEng.IndexProjectDocs(ctx, proj.ID); err != nil {
+		t.Fatalf("IndexProjectDocs: %v", err)
+	}
 
-	// Local model sees project facts and recalled memories.
+	// Local model sees project facts, recalled memories, and project doc chunks.
 	promptLocal, recalledLocal, err := BuildSystemPrompt(ctx, store, memEng, ag, proj.ID, "", true, "SQLite WAL")
 	if err != nil {
 		t.Fatalf("BuildSystemPrompt local: %v", err)
@@ -148,17 +154,23 @@ func TestBuildSystemPrompt(t *testing.T) {
 	if !strings.Contains(promptLocal, "<memory-data>") || !strings.Contains(promptLocal, "Secret local project fact.") {
 		t.Fatalf("missing local project fact in <memory-data>")
 	}
+	if !strings.Contains(promptLocal, "### Project Documents") || !strings.Contains(promptLocal, "[README.md | Architecture]") {
+		t.Fatalf("missing project document chunks in <memory-data>, got:\n%s", promptLocal)
+	}
 	if len(recalledLocal) == 0 {
 		t.Fatalf("expected recalled memories for local model")
 	}
 
-	// Cloud model (!isLocal) must NOT see local_only project facts or memories.
+	// Cloud model (!isLocal) must NOT see local_only project facts, memories, or doc chunks.
 	promptCloud, recalledCloud, err := BuildSystemPrompt(ctx, store, memEng, ag, proj.ID, "", false, "SQLite WAL")
 	if err != nil {
 		t.Fatalf("BuildSystemPrompt cloud: %v", err)
 	}
 	if strings.Contains(promptCloud, "Secret local project fact.") {
 		t.Fatalf("cloud prompt leaked local-only project fact")
+	}
+	if strings.Contains(promptCloud, "### Project Documents") {
+		t.Fatalf("cloud prompt leaked local-only project doc chunks")
 	}
 	if !strings.Contains(promptCloud, "Always prefer simple Go stdlib.") {
 		t.Fatalf("cloud prompt missing global pinned fact")
@@ -466,6 +478,103 @@ func TestWorkerPool_DurableRunApprovalPauseResumeAndStepReplay(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("timed out waiting for stale run recovery")
 		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func TestRunChatTurn_OnDemandToolLoadImagesAndCancel(t *testing.T) {
+	var step int
+	prov := &mockProvider{
+		name:    "ollama",
+		isLocal: true,
+	}
+	prov.fn = func(ctx context.Context, req llm.ChatRequest, onEvent func(llm.StreamEvent)) (*llm.ChatResponse, error) {
+		step++
+		switch step {
+		case 1:
+			if !strings.Contains(req.SystemPrompt, "## On-Demand Tools") {
+				t.Errorf("expected On-Demand Tools index in system prompt")
+			}
+			hasToolLoad := false
+			hasFileRead := false
+			for _, td := range req.Tools {
+				if td.Name == tools.ToolLoadName {
+					hasToolLoad = true
+				}
+				if td.Name == "file_read" {
+					hasFileRead = true
+				}
+			}
+			if !hasToolLoad || hasFileRead {
+				t.Errorf("expected tool_load=true and file_read=false initially, got tool_load=%v file_read=%v", hasToolLoad, hasFileRead)
+			}
+			lastMsg := req.Messages[len(req.Messages)-1]
+			if len(lastMsg.Images) != 1 || lastMsg.Images[0] != "img-base64-data" {
+				t.Errorf("expected 1 image on final user message, got %+v", lastMsg.Images)
+			}
+			return &llm.ChatResponse{
+				ToolCalls: []llm.ToolCall{{
+					ID:        "load-1",
+					Name:      tools.ToolLoadName,
+					Arguments: json.RawMessage(`{"name":"file_read"}`),
+				}},
+			}, nil
+		case 2:
+			hasFileRead := false
+			for _, td := range req.Tools {
+				if td.Name == "file_read" {
+					hasFileRead = true
+				}
+			}
+			if !hasFileRead {
+				t.Errorf("expected file_read to appear in req.Tools after tool_load")
+			}
+			return &llm.ChatResponse{Content: "Loaded file_read."}, nil
+		default:
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+	}
+
+	store, _, eng, projDir := newTestEnv(t, prov, &mockSandbox{})
+	ctx := context.Background()
+
+	proj := &db.Project{Name: "OnDemandProj", Slug: "ondemandproj", RootPath: projDir}
+	if err := store.CreateProject(ctx, proj); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	sess := &db.ChatSession{Title: "OnDemand", AgentID: "default", ProjectID: proj.ID}
+	if err := store.CreateSession(ctx, sess); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	if err := eng.RunChatTurnWithImages(ctx, sess.ID, "inspect image", []string{"img-base64-data"}, nil); err != nil {
+		t.Fatalf("RunChatTurnWithImages: %v", err)
+	}
+
+	msgs, err := store.ListMessages(ctx, sess.ID)
+	if err != nil {
+		t.Fatalf("ListMessages: %v", err)
+	}
+	if !strings.Contains(msgs[0].MetadataJSON, `"image_count":1`) {
+		t.Errorf("expected image_count in metadata_json, got %s", msgs[0].MetadataJSON)
+	}
+
+	// Verify clean cancellation mid-stream without emitting an error event.
+	cancelCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	var cancelEvents []ChatEvent
+	if err := eng.RunChatTurnWithImages(cancelCtx, sess.ID, "cancelled turn", nil, func(e ChatEvent) {
+		cancelEvents = append(cancelEvents, e)
+	}); err != nil {
+		t.Fatalf("expected nil error on cancelled context, got %v", err)
+	}
+	for _, ev := range cancelEvents {
+		if ev.Type == "error" {
+			t.Fatalf("unexpected error event on cancelled context: %+v", ev)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,17 +9,21 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/ericcao/kestrel/internal/agent"
+	"github.com/ericcao/kestrel/internal/audit"
 	"github.com/ericcao/kestrel/internal/auth"
 	"github.com/ericcao/kestrel/internal/config"
 	"github.com/ericcao/kestrel/internal/db"
 	"github.com/ericcao/kestrel/internal/llm"
 	"github.com/ericcao/kestrel/internal/mcp"
+	"github.com/ericcao/kestrel/internal/mcpclient"
 	"github.com/ericcao/kestrel/internal/memory"
 	"github.com/ericcao/kestrel/internal/sandbox"
 	"github.com/ericcao/kestrel/internal/scheduler"
 	"github.com/ericcao/kestrel/internal/tools"
+	"github.com/ericcao/kestrel/internal/workflows"
 	"github.com/ericcao/kestrel/web"
 )
 
@@ -35,6 +40,9 @@ type Server struct {
 	workers   *agent.WorkerPool
 	sched     *scheduler.Scheduler
 	mcpBridge *mcp.Bridge
+	mcpClient *mcpclient.Manager
+	audit     *audit.Logger
+	workflows *workflows.Engine
 	night     *scheduler.NightRunner
 	meetings  *agent.MeetingService
 
@@ -55,6 +63,15 @@ func NewServer(
 	sched *scheduler.Scheduler,
 	mcpBridge *mcp.Bridge,
 ) *Server {
+	var auditLog *audit.Logger
+	var wfEng *workflows.Engine
+	if store != nil && store.DB() != nil {
+		auditLog = audit.New(store.DB())
+		wfEng = workflows.NewEngine(store.DB(), newServerPromptRunner(store, router))
+	} else {
+		wfEng = workflows.NewEngine(nil, newServerPromptRunner(store, router))
+	}
+
 	s := &Server{
 		cfg:       cfg,
 		store:     store,
@@ -67,6 +84,9 @@ func NewServer(
 		workers:   workers,
 		sched:     sched,
 		mcpBridge: mcpBridge,
+		mcpClient: mcpclient.NewManager(30 * time.Second),
+		audit:     auditLog,
+		workflows: wfEng,
 		night:     scheduler.NewNightRunner(store, newProjectDocIndexerAdapter(mem)),
 		meetings:  agent.NewMeetingService(store, router, mem),
 	}
@@ -86,6 +106,9 @@ func NewServer(
 	rootMux.Handle("/", spaHandler())
 
 	s.handler = rootMux
+	if store != nil && router != nil {
+		_ = s.LoadCustomProviders(context.Background())
+	}
 	return s
 }
 
@@ -97,6 +120,14 @@ func (s *Server) SetNightRunner(n *scheduler.NightRunner) {
 // SetMeetingService sets the MeetingService instance used by meeting endpoints.
 func (s *Server) SetMeetingService(m *agent.MeetingService) {
 	s.meetings = m
+}
+
+// Close releases background resources owned by the server (e.g. external MCP processes).
+func (s *Server) Close() error {
+	if s.mcpClient != nil {
+		return s.mcpClient.Close()
+	}
+	return nil
 }
 
 // Handler returns the root http.Handler for the server.
@@ -131,6 +162,9 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/agents/{id}/skills", s.handleCreateAgentSkill)
 	mux.HandleFunc("DELETE /api/agents/{id}/skills/{skillId}", s.handleDeleteAgentSkill)
 	mux.HandleFunc("GET /api/providers/models", s.handleListProviderModels)
+	mux.HandleFunc("GET /api/providers/custom", s.handleListCustomProviders)
+	mux.HandleFunc("POST /api/providers/custom", s.withAudit("provider", "create", s.handleCreateCustomProvider))
+	mux.HandleFunc("DELETE /api/providers/custom/{id}", s.withAudit("provider", "delete", s.handleDeleteCustomProvider))
 
 	// Projects & MCP
 	mux.HandleFunc("GET /api/projects", s.handleListProjects)
@@ -201,6 +235,32 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/meetings/{id}", s.handleDeleteMeeting)
 	mux.HandleFunc("POST /api/meetings/{id}/round", s.handleRunMeetingRound)
 	mux.HandleFunc("POST /api/meetings/{id}/decisions/{decisionId}/promote", s.handlePromoteMeetingDecision)
+
+	// Audit, External MCP, Skills, Chat Extras, Usage, Workflows & Memory Depth
+	mux.HandleFunc("GET /api/audit", s.handleListAuditLogs)
+	mux.HandleFunc("GET /api/mcp-servers", s.handleListMCPServers)
+	mux.HandleFunc("POST /api/mcp-servers", s.handleCreateMCPServer)
+	mux.HandleFunc("DELETE /api/mcp-servers/{id}", s.handleDeleteMCPServer)
+	mux.HandleFunc("GET /api/mcp-servers/tools", s.handleListMCPTools)
+	mux.HandleFunc("GET /api/skills/scan", s.handleScanSkills)
+	mux.HandleFunc("POST /api/sessions/{id}/btw", s.handleSessionBtw)
+	mux.HandleFunc("POST /api/sessions/{id}/fork", s.handleSessionFork)
+	mux.HandleFunc("GET /api/sessions/{id}/export", s.handleSessionExport)
+	mux.HandleFunc("GET /api/messages/search", s.handleSearchMessages)
+	mux.HandleFunc("GET /api/usage", s.handleUsage)
+	mux.HandleFunc("GET /api/workflows", s.handleListWorkflows)
+	mux.HandleFunc("POST /api/workflows", s.handleCreateWorkflow)
+	mux.HandleFunc("DELETE /api/workflows/{id}", s.handleDeleteWorkflow)
+	mux.HandleFunc("POST /api/workflows/{id}/run", s.handleRunWorkflow)
+	mux.HandleFunc("GET /api/memories/trash", s.handleListMemoryTrash)
+	mux.HandleFunc("POST /api/memories/{id}/restore", s.handleRestoreMemory)
+	mux.HandleFunc("DELETE /api/memories/{a}/{b}", s.handleDeleteMemoryTwoSeg)
+	mux.HandleFunc("GET /api/memories/graph", s.handleMemoryGraph)
+	mux.HandleFunc("GET /api/memories/questions", s.handleListMemoryQuestions)
+	mux.HandleFunc("POST /api/memories/questions", s.handleCreateMemoryQuestion)
+	mux.HandleFunc("POST /api/memories/questions/{id}/answer", s.handleAnswerMemoryQuestion)
+	mux.HandleFunc("GET /api/memories/people/{key}/export", s.handleExportPerson)
+	mux.HandleFunc("POST /api/memories/import-history", s.handleImportHistory)
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

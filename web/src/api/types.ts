@@ -76,6 +76,17 @@ export interface ProviderModelsResponse {
   models?: ProviderModelInfo[];
 }
 
+export interface CustomProvider {
+  id: string;
+  name: string;
+  kind: string;
+  base_url: string;
+  api_key?: string;
+  is_local: boolean | number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -124,6 +135,7 @@ export interface ChatMessage {
   session_id: string;
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
+  images?: string[];
   tool_calls_json?: string;
   tool_calls?: ToolCallItem[];
   tool_call_id?: string;
@@ -383,4 +395,139 @@ export interface Meeting {
   participant_ids: string[];
   messages: MeetingMessage[];
   decisions: MeetingDecision[];
+}
+
+export interface MessageSearchHit {
+  message_id: string;
+  session_id: string;
+  session_title: string;
+  role: string;
+  content: string;
+  snippet: string;
+  created_at: string;
+}
+
+export interface UsageBreakdownItem {
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  requests?: number;
+}
+
+export interface UsageSummary {
+  total_input_tokens?: number;
+  total_output_tokens?: number;
+  total_tokens?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  by_provider?: Record<string, { input_tokens: number; output_tokens: number; total_tokens?: number; requests?: number }>;
+  by_model?: UsageBreakdownItem[] | Record<string, { input_tokens: number; output_tokens: number; total_tokens?: number; requests?: number }>;
+  items?: UsageBreakdownItem[];
+  [key: string]: unknown;
+}
+
+export interface MemoryGraphNode {
+  id: string;
+  type: 'memory' | 'entity' | string;
+  label: string;
+}
+
+export interface MemoryGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  relation: string;
+  weight: number;
+  created_at: string;
+}
+
+export interface MemoryGraph {
+  nodes: MemoryGraphNode[];
+  edges: MemoryGraphEdge[];
+  node_count?: number;
+  edge_count?: number;
+}
+
+export interface OpenQuestion {
+  id: string;
+  project_id?: string;
+  question: string;
+  answer?: string;
+  status: 'open' | 'answered' | string;
+  memory_id?: string;
+  created_at: string;
+  answered_at?: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  category: string;
+  action: string;
+  actor: string;
+  target_id: string;
+  details?: Record<string, unknown>;
+  details_json?: string;
+  created_at: string;
+}
+
+export interface McpServerConfig {
+  id?: string;
+  name: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  status?: string;
+}
+
+export interface McpToolInfo {
+  full_name: string;
+  server_name: string;
+  tool_name: string;
+  description: string;
+  input_schema?: Record<string, unknown>;
+}
+
+export interface WorkflowNode {
+  id: string;
+  kind: 'prompt' | 'condition' | 'delay' | string;
+  name?: string;
+  agent_id?: string;
+  prompt?: string;
+  expr?: string;
+  delay_ms?: number;
+}
+
+export interface WorkflowEdge {
+  from: string;
+  to: string;
+  condition?: string;
+}
+
+export interface Workflow {
+  id: string;
+  name: string;
+  description?: string;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+  enabled: boolean;
+}
+
+export interface WorkflowRun {
+  id: string;
+  workflow_id: string;
+  status: string;
+  outputs?: Record<string, string>;
+  error?: string;
+  started_at: string;
+  finished_at: string;
+}
+
+export interface ScannedSkill {
+  source: string;
+  name: string;
+  description: string;
+  body: string;
+  path: string;
 }

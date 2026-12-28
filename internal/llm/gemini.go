@@ -110,10 +110,15 @@ func (p *GeminiProvider) StreamChat(ctx context.Context, req ChatRequest, onEven
 		Name     string         `json:"name"`
 		Response map[string]any `json:"response"`
 	}
+	type gemInlineData struct {
+		MimeType string `json:"mimeType"`
+		Data     string `json:"data"`
+	}
 	type gemPart struct {
-		Text             string       `json:"text,omitempty"`
-		FunctionCall     *gemFuncCall `json:"functionCall,omitempty"`
-		FunctionResponse *gemFuncResp `json:"functionResponse,omitempty"`
+		Text             string         `json:"text,omitempty"`
+		InlineData       *gemInlineData `json:"inlineData,omitempty"`
+		FunctionCall     *gemFuncCall   `json:"functionCall,omitempty"`
+		FunctionResponse *gemFuncResp   `json:"functionResponse,omitempty"`
 	}
 	type gemContent struct {
 		Role  string    `json:"role"`
@@ -125,9 +130,25 @@ func (p *GeminiProvider) StreamChat(ctx context.Context, req ChatRequest, onEven
 		m := req.Messages[i]
 		switch m.Role {
 		case RoleUser:
+			var parts []gemPart
+			for _, img := range m.Images {
+				mediaType, data := parseImageDataURI(img)
+				if data == "" {
+					continue
+				}
+				parts = append(parts, gemPart{
+					InlineData: &gemInlineData{
+						MimeType: mediaType,
+						Data:     data,
+					},
+				})
+			}
+			if m.Content != "" || len(parts) == 0 {
+				parts = append(parts, gemPart{Text: m.Content})
+			}
 			contents = append(contents, gemContent{
 				Role:  "user",
-				Parts: []gemPart{{Text: m.Content}},
+				Parts: parts,
 			})
 		case RoleAssistant:
 			var parts []gemPart

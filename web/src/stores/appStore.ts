@@ -10,6 +10,7 @@ export type ViewId =
   | 'agents'
   | 'memory'
   | 'projects'
+  | 'audit'
   | 'settings';
 
 export type AuthState = 'checking' | 'setup' | 'login' | 'authenticated';
@@ -51,11 +52,13 @@ interface AppState {
   pendingApprovalsCount: number;
   pendingProposalsCount: number;
   commandPaletteOpen: boolean;
+  pendingSessionId: string | null;
 
   setActiveView: (view: ViewId) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setPendingSessionId: (id: string | null) => void;
 
   initAuth: () => Promise<void>;
   setupInit: (password: string) => Promise<void>;
@@ -84,6 +87,7 @@ export const useAppStore = create<AppState>((set, get) => {
     pendingApprovalsCount: 0,
     pendingProposalsCount: 0,
     commandPaletteOpen: false,
+    pendingSessionId: null,
 
     setActiveView: (view) => set({ activeView: view }),
 
@@ -103,6 +107,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+    setPendingSessionId: (id) => set({ pendingSessionId: id }),
 
     initAuth: async () => {
       set({ authState: 'checking', authError: null });

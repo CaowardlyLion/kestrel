@@ -104,6 +104,7 @@ type ollamaToolCall struct {
 type ollamaMessage struct {
 	Role      string           `json:"role"`
 	Content   string           `json:"content"`
+	Images    []string         `json:"images,omitempty"`
 	ToolCalls []ollamaToolCall `json:"tool_calls,omitempty"`
 }
 
@@ -116,6 +117,12 @@ func (p *OllamaProvider) StreamChat(ctx context.Context, req ChatRequest, onEven
 		om := ollamaMessage{
 			Role:    string(m.Role),
 			Content: m.Content,
+		}
+		for _, img := range m.Images {
+			_, raw := parseImageDataURI(img)
+			if raw != "" {
+				om.Images = append(om.Images, raw)
+			}
 		}
 		for _, tc := range m.ToolCalls {
 			args := tc.Arguments

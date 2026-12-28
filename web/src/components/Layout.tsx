@@ -8,6 +8,7 @@ import {
   Bot,
   Brain,
   FolderGit2,
+  ScrollText,
   Settings,
   Search,
   Sun,
@@ -30,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'memory', label: 'Memory', icon: Brain },
   { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'audit', label: 'Audit & Ops', icon: ScrollText },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 

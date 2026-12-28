@@ -216,12 +216,23 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 		},
 	})
 
-	var toolDefs []llm.ToolDef
+	var allTools []llm.ToolDef
 	if w.eng.tools != nil {
-		toolDefs, err = w.eng.tools.ListLLMTools(ctx, ag.ID, "")
+		allTools, err = w.eng.tools.ListLLMTools(ctx, ag.ID, "")
 		if err != nil {
 			failRun(fmt.Errorf("list tools: %w", err))
 			return
+		}
+	}
+
+	useOnDemand := isLocal && len(allTools) > 6
+	var loadedTools map[string]bool
+	if useOnDemand {
+		allTools = append(allTools, toolLoadDef())
+		loadedTools = make(map[string]bool)
+		_, indexPrompt := tools.BuildOnDemandTools(allTools, loadedTools)
+		if indexPrompt != "" {
+			sysPrompt += "\n" + indexPrompt
 		}
 	}
 
@@ -264,7 +275,9 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 			start := time.Now()
 			var out string
 			var toolErr error
-			if w.eng.tools == nil {
+			if tc.Name == tools.ToolLoadName {
+				out, toolErr = tools.HandleToolLoad(allTools, loadedTools, tc.Arguments)
+			} else if w.eng.tools == nil {
 				toolErr = errors.New("tool registry is not configured")
 			} else {
 				out, toolErr = w.eng.tools.Invoke(ctx, execCtx, tc.Name, tc.Arguments)
@@ -358,6 +371,10 @@ func (w *WorkerPool) executeRun(ctx context.Context, run *db.TaskRun, leaseOwner
 	var finalContent string
 	for iter < maxToolIterations {
 		iter++
+		toolDefs := allTools
+		if useOnDemand {
+			toolDefs, _ = tools.BuildOnDemandTools(allTools, loadedTools)
+		}
 		start := time.Now()
 		resp, err := prov.StreamChat(ctx, llm.ChatRequest{
 			Model:        ag.Model,

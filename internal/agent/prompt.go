@@ -116,6 +116,18 @@ func BuildSystemPrompt(
 		}
 	}
 
+	var docHits []memory.DocChunkHit
+	if mem != nil && projectID != "" && strings.TrimSpace(query) != "" {
+		hits, err := mem.SearchProjectDocs(ctx, projectID, query, isLocal, 4)
+		if err != nil {
+			if !errors.Is(err, memory.ErrLocalOnlyDenied) && !errors.Is(err, db.ErrNotFound) {
+				return "", nil, fmt.Errorf("search project docs: %w", err)
+			}
+		} else {
+			docHits = hits
+		}
+	}
+
 	var handoff *db.Handoff
 	if mem != nil {
 		if taskID != "" {
@@ -166,6 +178,18 @@ func BuildSystemPrompt(
 		}
 	}
 
+	if len(docHits) > 0 {
+		b.WriteString("### Project Documents\n")
+		for _, dh := range docHits {
+			loc := dh.RelPath
+			if dh.Heading != "" {
+				loc += " | " + dh.Heading
+			}
+			content := capPromptText(strings.TrimSpace(dh.Content), 800)
+			b.WriteString(fmt.Sprintf("- [%s]\n%s\n", loc, content))
+		}
+	}
+
 	if handoff != nil {
 		b.WriteString("### Latest Handoff\n")
 		writePromptHandoffList(&b, "Done", handoff.DoneJSON)
@@ -182,6 +206,14 @@ func oneLine(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	return strings.TrimSpace(s)
+}
+
+func capPromptText(s string, maxRunes int) string {
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:maxRunes])) + "..."
 }
 
 func writePromptHandoffList(b *strings.Builder, label, rawJSON string) {

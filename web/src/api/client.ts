@@ -3,8 +3,10 @@ import type {
   AgentHandoff,
   AgentSkill,
   AgentToolGrant,
+  AuditEntry,
   ChatMessage,
   ChatSession,
+  CustomProvider,
   DocChunkHit,
   DocIndexReport,
   DrawerKind,
@@ -12,23 +14,32 @@ import type {
   ImportReport,
   McpClientName,
   McpInstallResponse,
+  McpServerConfig,
+  McpToolInfo,
   Meeting,
   Memory,
+  MemoryGraph,
   MemoryProposal,
   MemoryVersion,
+  MessageSearchHit,
   NightReport,
+  OpenQuestion,
   PinnedFact,
   Project,
   ProjectDocItem,
   ProjectSummary,
   ProviderModelsResponse,
   SSEEvent,
+  ScannedSkill,
   SessionCapability,
   SettingsMap,
   SetupStatus,
   Task,
   TaskRun,
   ToolApproval,
+  UsageSummary,
+  Workflow,
+  WorkflowRun,
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'kestrel_auth_token';
@@ -262,6 +273,21 @@ export const api = {
     }),
   listProviderModels: () =>
     apiFetch<ProviderModelsResponse>('/api/providers/models'),
+  listCustomProviders: () =>
+    apiFetch<CustomProvider[]>('/api/providers/custom'),
+  createCustomProvider: (data: {
+    name: string;
+    kind?: string;
+    base_url: string;
+    api_key?: string;
+    is_local: boolean;
+  }) =>
+    apiFetch<CustomProvider>('/api/providers/custom', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteCustomProvider: (id: string) =>
+    apiFetch<void>(`/api/providers/custom/${id}`, { method: 'DELETE' }),
 
   // Projects & MCP
   listProjects: () => apiFetch<Project[]>('/api/projects'),
@@ -336,6 +362,47 @@ export const api = {
     apiFetch<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   getSessionMessages: (id: string) =>
     apiFetch<ChatMessage[]>(`/api/sessions/${id}/messages`),
+  chatStream: (
+    sessionId: string,
+    data: { content: string; images?: string[] },
+    onEvent: (ev: SSEEvent<Record<string, unknown>>) => void,
+    signal?: AbortSignal,
+  ) =>
+    streamSSE<Record<string, unknown>>(
+      `/api/sessions/${sessionId}/chat`,
+      {
+        method: 'POST',
+        body:
+          data.images && data.images.length > 0
+            ? { content: data.content, images: data.images }
+            : { content: data.content },
+        signal,
+      },
+      onEvent,
+    ),
+  btwSession: (sessionId: string, question: string) =>
+    apiFetch<{ answer: string }>(`/api/sessions/${sessionId}/btw`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+  forkSession: (
+    sessionId: string,
+    data: { up_to_message_id?: string; title?: string },
+  ) =>
+    apiFetch<ChatSession & { session?: ChatSession }>(
+      `/api/sessions/${sessionId}/fork`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    ),
+  exportSession: (sessionId: string) =>
+    apiFetch<{ markdown: string }>(`/api/sessions/${sessionId}/export`),
+  searchMessages: (query: string) =>
+    apiFetch<{ hits: MessageSearchHit[] }>(
+      `/api/messages/search?q=${encodeURIComponent(query)}`,
+    ),
+  getUsage: () => apiFetch<UsageSummary>('/api/usage'),
 
   // Tasks & Runs
   listTasks: (params?: { status?: string; project_id?: string }) => {
@@ -456,6 +523,42 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  importHistory: (data: {
+    drawer_kind: DrawerKind;
+    drawer_key: string;
+    format: string;
+    data: string;
+  }) =>
+    apiFetch<ImportReport>('/api/memories/import-history', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  listMemoryTrash: () =>
+    apiFetch<{ memories: Memory[] }>('/api/memories/trash'),
+  restoreMemory: (id: string) =>
+    apiFetch<{ ok?: boolean }>(`/api/memories/${id}/restore`, {
+      method: 'POST',
+    }),
+  purgeMemory: (id: string) =>
+    apiFetch<void>(`/api/memories/${id}/purge`, { method: 'DELETE' }),
+  getMemoryGraph: () => apiFetch<MemoryGraph>('/api/memories/graph'),
+  listOpenQuestions: () =>
+    apiFetch<{ questions: OpenQuestion[] } | OpenQuestion[]>(
+      '/api/memories/questions',
+    ),
+  createOpenQuestion: (data: { project_id?: string; question: string }) =>
+    apiFetch<OpenQuestion | { id: string }>('/api/memories/questions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  answerOpenQuestion: (id: string, answer: string) =>
+    apiFetch<Memory | { memory?: Memory }>(
+      `/api/memories/questions/${id}/answer`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ answer }),
+      },
+    ),
 
   // Night Summary
   runNightSummary: () =>
@@ -492,4 +595,46 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ agent_id: agentId || '' }),
     }),
+
+  // Audit, MCP Client, Workflows & Skill Scan
+  listAudit: (params?: { category?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.category) q.set('category', params.category);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return apiFetch<{ entries: AuditEntry[] }>(
+      `/api/audit${qs ? `?${qs}` : ''}`,
+    );
+  },
+  listMcpServers: () =>
+    apiFetch<{ servers: McpServerConfig[] } | McpServerConfig[]>(
+      '/api/mcp-servers',
+    ),
+  createMcpServer: (data: McpServerConfig) =>
+    apiFetch<McpServerConfig>('/api/mcp-servers', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteMcpServer: (id: string) =>
+    apiFetch<void>(`/api/mcp-servers/${id}`, { method: 'DELETE' }),
+  listMcpTools: () =>
+    apiFetch<{ tools: McpToolInfo[] } | McpToolInfo[]>(
+      '/api/mcp-servers/tools',
+    ),
+  listWorkflows: () =>
+    apiFetch<{ workflows: Workflow[] } | Workflow[]>('/api/workflows'),
+  createWorkflow: (data: Partial<Workflow>) =>
+    apiFetch<Workflow>('/api/workflows', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteWorkflow: (id: string) =>
+    apiFetch<void>(`/api/workflows/${id}`, { method: 'DELETE' }),
+  runWorkflow: (id: string, input?: Record<string, unknown>) =>
+    apiFetch<WorkflowRun>(`/api/workflows/${id}/run`, {
+      method: 'POST',
+      body: JSON.stringify(input ? { input } : {}),
+    }),
+  scanLocalSkills: () =>
+    apiFetch<{ skills: ScannedSkill[] }>('/api/skills/scan'),
 };

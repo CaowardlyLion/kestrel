@@ -8,12 +8,15 @@ import {
   Shield,
   Loader2,
   RefreshCw,
+  FolderSearch,
+  Download,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   Agent,
   AgentSkill,
   AgentToolGrant,
+  ScannedSkill,
   ToolMode,
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
@@ -24,12 +27,13 @@ const DEFAULT_TOOLS = [
   'list_dir',
   'run_command',
   'web_search',
+  'web_fetch',
   'memory_search',
   'memory_propose',
   'task_create',
 ];
 
-const PROVIDERS = ['omlx', 'ollama', 'anthropic', 'openai', 'gemini', 'cli:claude', 'cli:codex', 'cli:agy'];
+const BUILTIN_PROVIDERS = ['omlx', 'ollama', 'anthropic', 'openai', 'gemini', 'cli:claude', 'cli:codex', 'cli:agy'];
 
 const FALLBACK_MODELS: Record<string, string[]> = {
   anthropic: [
@@ -72,6 +76,7 @@ export const AgentsPage: React.FC = () => {
   const [providerModels, setProviderModels] = useState<Record<string, string[]>>(
     {},
   );
+  const [customProviderNames, setCustomProviderNames] = useState<string[]>([]);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [customModelMode, setCustomModelMode] = useState(false);
 
@@ -82,6 +87,9 @@ export const AgentsPage: React.FC = () => {
     description: '',
     body: '',
   });
+  const [scannedSkills, setScannedSkills] = useState<ScannedSkill[] | null>(null);
+  const [scanningSkills, setScanningSkills] = useState(false);
+  const [importingSkillPath, setImportingSkillPath] = useState<string | null>(null);
 
   // Grants state
   const [grants, setGrants] = useState<AgentToolGrant[]>([]);
@@ -90,7 +98,10 @@ export const AgentsPage: React.FC = () => {
   const fetchProviderModels = async () => {
     setRefreshingModels(true);
     try {
-      const res = await api.listProviderModels();
+      const [res, custom] = await Promise.all([
+        api.listProviderModels().catch(() => null),
+        api.listCustomProviders().catch(() => []),
+      ]);
       const map: Record<string, string[]> = {};
       if (res?.providers) {
         for (const [k, v] of Object.entries(res.providers)) {
@@ -106,6 +117,9 @@ export const AgentsPage: React.FC = () => {
         }
       }
       setProviderModels(map);
+      setCustomProviderNames(
+        Array.isArray(custom) ? custom.map((c) => c.name).filter(Boolean) : [],
+      );
     } catch {
       // ignore
     } finally {
@@ -229,6 +243,42 @@ export const AgentsPage: React.FC = () => {
     }
   };
 
+  const handleScanLocalSkills = async () => {
+    setScanningSkills(true);
+    setStatusMsg(null);
+    try {
+      const res = await api.scanLocalSkills();
+      setScannedSkills(Array.isArray(res?.skills) ? res.skills : []);
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error ? err.message : 'Failed to scan local skills',
+      );
+    } finally {
+      setScanningSkills(false);
+    }
+  };
+
+  const handleImportScannedSkill = async (sk: ScannedSkill) => {
+    if (!selectedId) return;
+    setImportingSkillPath(sk.path);
+    setStatusMsg(null);
+    try {
+      const created = await api.createAgentSkill(selectedId, {
+        name: sk.name,
+        description: sk.description,
+        body: sk.body,
+      });
+      setSkills((prev) => [...prev, created]);
+      setStatusMsg(`Imported skill "${sk.name}".`);
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error ? err.message : 'Failed to import skill',
+      );
+    } finally {
+      setImportingSkillPath(null);
+    }
+  };
+
   const handleGrantChange = (toolName: string, mode: ToolMode) => {
     setGrants((prev) =>
       prev.map((g) => (g.tool_name === toolName ? { ...g, mode } : g)),
@@ -259,6 +309,14 @@ export const AgentsPage: React.FC = () => {
   };
 
   const currentProvider = form.provider || 'ollama';
+  const providerOptions = Array.from(
+    new Set([
+      ...BUILTIN_PROVIDERS,
+      ...customProviderNames,
+      ...Object.keys(providerModels),
+      ...(form.provider ? [form.provider] : []),
+    ]),
+  );
   const baseModels = getModelsForProvider(currentProvider, providerModels);
   const modelOptions =
     !customModelMode && form.model && !baseModels.includes(form.model)
@@ -422,7 +480,7 @@ export const AgentsPage: React.FC = () => {
                         onChange={(e) => handleProviderChange(e.target.value)}
                         className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm"
                       >
-                        {PROVIDERS.map((p) => (
+                        {providerOptions.map((p) => (
                           <option key={p} value={p}>
                             {p}
                           </option>
@@ -581,6 +639,89 @@ export const AgentsPage: React.FC = () => {
 
               {tab === 'skills' && (
                 <div className="max-w-2xl space-y-6">
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold">
+                          Local Skills Scanner
+                        </h3>
+                        <p className="text-[11px] text-zinc-500">
+                          Discover SKILL.md files in ~/.claude/skills, ~/.codex/skills, and ~/.agents/skills.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleScanLocalSkills}
+                        disabled={scanningSkills}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        {scanningSkills ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FolderSearch className="w-3.5 h-3.5 text-indigo-500" />
+                        )}
+                        {scanningSkills ? 'Scanning…' : 'Scan Local Skills'}
+                      </button>
+                    </div>
+
+                    {scannedSkills !== null && (
+                      <div className="space-y-2 pt-1">
+                        {scannedSkills.length === 0 ? (
+                          <p className="text-xs text-zinc-500">
+                            No local skills found.
+                          </p>
+                        ) : (
+                          scannedSkills.map((sk) => {
+                            const alreadyAdded = skills.some(
+                              (s) => s.name === sk.name,
+                            );
+                            return (
+                              <div
+                                key={sk.path}
+                                className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                                      {sk.source}
+                                    </span>
+                                    <span className="text-xs font-mono font-medium truncate">
+                                      {sk.name}
+                                    </span>
+                                  </div>
+                                  {sk.description && (
+                                    <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                                      {sk.description}
+                                    </p>
+                                  )}
+                                  <p className="text-[10px] font-mono text-zinc-400 truncate">
+                                    {sk.path}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleImportScannedSkill(sk)}
+                                  disabled={
+                                    alreadyAdded ||
+                                    importingSkillPath === sk.path
+                                  }
+                                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  {alreadyAdded
+                                    ? 'Imported'
+                                    : importingSkillPath === sk.path
+                                      ? 'Importing…'
+                                      : 'Import'}
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <form
                     onSubmit={handleAddSkill}
                     className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-3"

@@ -1,8 +1,11 @@
 package memory
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,5 +280,140 @@ Use Docker containers for isolated deployment builds.
 	}
 	if len(hits) > 2 {
 		t.Fatalf("expected at most limit=2 hits, got %d", len(hits))
+	}
+}
+
+func buildMinimalTestPDF(t *testing.T, contentStream []byte, flate bool, imageOnly bool) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n")
+
+	offsets := make([]int, 0, 5)
+	writeObj := func(id int, body []byte) {
+		offsets = append(offsets, buf.Len())
+		_, _ = fmt.Fprintf(&buf, "%d 0 obj\n", id)
+		buf.Write(body)
+		buf.WriteString("\nendobj\n")
+	}
+
+	writeObj(1, []byte("<< /Type /Catalog /Pages 2 0 R >>"))
+	writeObj(2, []byte("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"))
+	writeObj(3, []byte("<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>"))
+
+	var streamBody bytes.Buffer
+	if imageOnly {
+		_, _ = fmt.Fprintf(&streamBody, "<< /Type /XObject /Subtype /Image /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream", len(contentStream), contentStream)
+	} else if flate {
+		var compressed bytes.Buffer
+		zw := zlib.NewWriter(&compressed)
+		if _, err := zw.Write(contentStream); err != nil {
+			t.Fatalf("zlib write: %v", err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatalf("zlib close: %v", err)
+		}
+		_, _ = fmt.Fprintf(&streamBody, "<< /Length %d /Filter /FlateDecode >>\nstream\n", compressed.Len())
+		streamBody.Write(compressed.Bytes())
+		streamBody.WriteString("\nendstream")
+	} else {
+		_, _ = fmt.Fprintf(&streamBody, "<< /Length %d >>\nstream\n", len(contentStream))
+		streamBody.Write(contentStream)
+		streamBody.WriteString("\nendstream")
+	}
+	writeObj(4, streamBody.Bytes())
+
+	xrefPos := buf.Len()
+	_, _ = fmt.Fprintf(&buf, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
+	for _, off := range offsets {
+		_, _ = fmt.Fprintf(&buf, "%010d 00000 n \n", off)
+	}
+	_, _ = fmt.Fprintf(&buf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xrefPos)
+	return buf.Bytes()
+}
+
+func TestExtractPDFText_And_IndexSearch(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	eng, err := NewEngine(store, nil)
+	if err != nil {
+		t.Fatalf("new engine: %v", err)
+	}
+
+	uncompressedStream := []byte(`BT
+/F1 12 Tf
+(Kestrel PDF \(v1\) ) Tj
+[(Architecture) -200 (Guide)] TJ
+<20486578> Tj
+(Second line) '
+ET`)
+	uncompressedPDF := buildMinimalTestPDF(t, uncompressedStream, false, false)
+
+	gotPlain, err := ExtractPDFText(uncompressedPDF)
+	if err != nil {
+		t.Fatalf("ExtractPDFText uncompressed: %v", err)
+	}
+	for _, want := range []string{"Kestrel PDF (v1)", "Architecture Guide", "Hex", "Second line"} {
+		if !strings.Contains(gotPlain, want) {
+			t.Fatalf("expected %q in extracted uncompressed text, got:\n%s", want, gotPlain)
+		}
+	}
+
+	flateStream := []byte(`BT
+/F1 12 Tf
+(Quantum Telemetry Pipeline) Tj
+0 -14 Td
+(Supports FlateDecode compression.) Tj
+ET`)
+	flatePDF := buildMinimalTestPDF(t, flateStream, true, false)
+
+	gotFlate, err := ExtractPDFText(flatePDF)
+	if err != nil {
+		t.Fatalf("ExtractPDFText flate: %v", err)
+	}
+	if !strings.Contains(gotFlate, "Quantum Telemetry Pipeline") || !strings.Contains(gotFlate, "Supports FlateDecode compression.") {
+		t.Fatalf("unexpected extracted flate text:\n%s", gotFlate)
+	}
+
+	scannedPDF := buildMinimalTestPDF(t, []byte("FAKEJPEGBYTESBT(IgnoreMe)TjET"), false, true)
+	gotScanned, err := ExtractPDFText(scannedPDF)
+	if err != nil {
+		t.Fatalf("ExtractPDFText scanned: %v", err)
+	}
+	if gotScanned != "" {
+		t.Fatalf("expected empty string for image-only PDF, got %q", gotScanned)
+	}
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "guide.pdf"), uncompressedPDF, 0o600); err != nil {
+		t.Fatalf("write guide.pdf: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "telemetry.pdf"), flatePDF, 0o600); err != nil {
+		t.Fatalf("write telemetry.pdf: %v", err)
+	}
+
+	proj := createTestProject(t, store, "pdf-proj", root, false)
+	rep, err := eng.IndexProjectDocs(ctx, proj.ID)
+	if err != nil {
+		t.Fatalf("IndexProjectDocs: %v", err)
+	}
+	if rep.FilesIndexed != 2 || rep.ChunksStored != 2 {
+		t.Fatalf("expected 2 indexed PDFs with 2 chunks, got %+v", rep)
+	}
+
+	hits1, err := eng.SearchProjectDocs(ctx, proj.ID, "Architecture Guide", false, 5)
+	if err != nil {
+		t.Fatalf("SearchProjectDocs guide: %v", err)
+	}
+	if len(hits1) == 0 || hits1[0].RelPath != "guide.pdf" {
+		t.Fatalf("expected guide.pdf hit, got %+v", hits1)
+	}
+
+	hits2, err := eng.SearchProjectDocs(ctx, proj.ID, "Quantum Telemetry FlateDecode", false, 5)
+	if err != nil {
+		t.Fatalf("SearchProjectDocs telemetry: %v", err)
+	}
+	if len(hits2) == 0 || hits2[0].RelPath != "telemetry.pdf" {
+		t.Fatalf("expected telemetry.pdf hit, got %+v", hits2)
 	}
 }

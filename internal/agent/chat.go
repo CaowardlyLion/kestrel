@@ -44,56 +44,74 @@ func (e *Engine) Broker() *RunEventBroker {
 // looping up to 15 tool iterations. If a tool requires approval, it emits an
 // "approval_required" event and stops cleanly without failing.
 func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string, onEvent func(ChatEvent)) error {
+	return e.RunChatTurnWithImages(ctx, sessionID, userContent, nil, onEvent)
+}
+
+// RunChatTurnWithImages processes a user message (with optional base64/data-URI images)
+// in a chat session, streaming LLM deltas and looping up to 15 tool iterations.
+func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userContent string, images []string, onEvent func(ChatEvent)) error {
 	emit := func(typ string, data map[string]any) {
 		if onEvent != nil {
 			onEvent(ChatEvent{Type: typ, Data: data})
 		}
 	}
+	fail := func(prefix string, err error) error {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		emit("error", map[string]any{"error": err.Error()})
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
 
 	sess, err := e.store.GetSession(ctx, sessionID)
 	if err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("get session %q: %w", sessionID, err)
+		return fail(fmt.Sprintf("get session %q", sessionID), err)
 	}
 
 	ag, err := e.store.GetAgent(ctx, sess.AgentID)
 	if err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("get agent %q: %w", sess.AgentID, err)
+		return fail(fmt.Sprintf("get agent %q", sess.AgentID), err)
 	}
 
 	var projectRoot string
 	if sess.ProjectID != "" {
 		proj, err := e.store.GetProject(ctx, sess.ProjectID)
 		if err != nil && !errors.Is(err, db.ErrNotFound) {
-			emit("error", map[string]any{"error": err.Error()})
-			return fmt.Errorf("get project %q: %w", sess.ProjectID, err)
+			return fail(fmt.Sprintf("get project %q", sess.ProjectID), err)
 		}
 		if proj != nil {
 			projectRoot = proj.RootPath
 		}
 	}
 
+	metaJSON := "{}"
+	if len(images) > 0 {
+		if b, mErr := json.Marshal(map[string]any{
+			"image_count": len(images),
+			"images":      images,
+		}); mErr == nil {
+			metaJSON = string(b)
+		}
+	}
+
 	if err := e.store.AddMessage(ctx, &db.ChatMessage{
-		SessionID: sessionID,
-		Role:      string(llm.RoleUser),
-		Content:   userContent,
+		SessionID:    sessionID,
+		Role:         string(llm.RoleUser),
+		Content:      userContent,
+		MetadataJSON: metaJSON,
 	}); err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("save user message: %w", err)
+		return fail("save user message", err)
 	}
 
 	prov, err := e.router.Get(ag.Provider)
 	if err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("get provider %q: %w", ag.Provider, err)
+		return fail(fmt.Sprintf("get provider %q", ag.Provider), err)
 	}
 	isLocal := prov.IsLocal()
 
 	sysPrompt, recalled, err := BuildSystemPrompt(ctx, e.store, e.mem, ag, sess.ProjectID, "", isLocal, userContent)
 	if err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("build system prompt: %w", err)
+		return fail("build system prompt", err)
 	}
 
 	emit("meta", map[string]any{
@@ -106,21 +124,42 @@ func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string,
 
 	history, err := e.store.ListMessages(ctx, sessionID)
 	if err != nil {
-		emit("error", map[string]any{"error": err.Error()})
-		return fmt.Errorf("list messages: %w", err)
+		return fail("list messages", err)
 	}
 	messages := dbMessagesToLLM(history)
+	if len(images) > 0 && len(messages) > 0 && messages[len(messages)-1].Role == llm.RoleUser {
+		messages[len(messages)-1].Images = images
+	}
 
-	var toolDefs []llm.ToolDef
+	var allTools []llm.ToolDef
 	if e.tools != nil {
-		toolDefs, err = e.tools.ListLLMTools(ctx, ag.ID, "")
+		allTools, err = e.tools.ListLLMTools(ctx, ag.ID, "")
 		if err != nil {
-			emit("error", map[string]any{"error": err.Error()})
-			return fmt.Errorf("list tools: %w", err)
+			return fail("list tools", err)
+		}
+	}
+
+	useOnDemand := isLocal && len(allTools) > 6
+	var loadedTools map[string]bool
+	if useOnDemand {
+		allTools = append(allTools, toolLoadDef())
+		loadedTools = make(map[string]bool)
+		_, indexPrompt := tools.BuildOnDemandTools(allTools, loadedTools)
+		if indexPrompt != "" {
+			sysPrompt += "\n" + indexPrompt
 		}
 	}
 
 	for iter := 0; iter < maxToolIterations; iter++ {
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		toolDefs := allTools
+		if useOnDemand {
+			toolDefs, _ = tools.BuildOnDemandTools(allTools, loadedTools)
+		}
+
 		resp, err := prov.StreamChat(ctx, llm.ChatRequest{
 			Model:        ag.Model,
 			SystemPrompt: sysPrompt,
@@ -135,6 +174,9 @@ func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string,
 			}
 		})
 		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return nil
+			}
 			emit("error", map[string]any{"error": err.Error()})
 			return fmt.Errorf("stream chat: %w", err)
 		}
@@ -171,6 +213,10 @@ func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string,
 		}
 
 		for _, tc := range resp.ToolCalls {
+			if ctx.Err() != nil {
+				return nil
+			}
+
 			emit("tool_start", map[string]any{
 				"tool_call_id": tc.ID,
 				"tool_name":    tc.Name,
@@ -187,13 +233,18 @@ func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string,
 
 			var out string
 			var toolErr error
-			if e.tools == nil {
+			if tc.Name == tools.ToolLoadName {
+				out, toolErr = tools.HandleToolLoad(allTools, loadedTools, tc.Arguments)
+			} else if e.tools == nil {
 				toolErr = errors.New("tool registry is not configured")
 			} else {
 				out, toolErr = e.tools.Invoke(ctx, execCtx, tc.Name, tc.Arguments)
 			}
 
 			if toolErr != nil {
+				if ctx.Err() != nil || errors.Is(toolErr, context.Canceled) {
+					return nil
+				}
 				var apprReq *tools.ErrApprovalRequired
 				if errors.As(toolErr, &apprReq) {
 					emit("approval_required", map[string]any{
@@ -346,4 +397,25 @@ func dbMessagesToLLM(msgs []db.ChatMessage) []llm.Message {
 		out = append(out, msg)
 	}
 	return out
+}
+
+func toolLoadDef() llm.ToolDef {
+	return llm.ToolDef{
+		Name:        tools.ToolLoadName,
+		Description: "Load full parameter schemas for one or more on-demand tools by name before calling them.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"name": map[string]any{
+					"type":        "string",
+					"description": "Single tool name to load",
+				},
+				"names": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": "List of tool names to load",
+				},
+			},
+		},
+	}
 }

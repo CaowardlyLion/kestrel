@@ -33,6 +33,8 @@ func NewRegistry(store *db.Store, sb sandbox.Runner, mem MemoryPort) *Registry {
 		mem:   mem,
 	}
 	r.registerBuiltins()
+	r.Register(r.newWebSearchTool())
+	r.Register(r.newWebFetchTool())
 	return r
 }
 

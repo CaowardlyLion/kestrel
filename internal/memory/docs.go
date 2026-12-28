@@ -30,6 +30,13 @@ var allowedDocExts = map[string]bool{
 	".json": true,
 	".yaml": true,
 	".yml":  true,
+	".pdf":  true,
+	".docx": true,
+	".xlsx": true,
+	".pptx": true,
+	".odt":  true,
+	".ods":  true,
+	".odp":  true,
 }
 
 var skippedDocDirs = map[string]bool{
@@ -154,7 +161,27 @@ func (e *Engine) IndexProjectDocs(ctx context.Context, projectID string) (*DocIn
 			return nil
 		}
 
-		redacted, _ := RedactSecrets(string(data))
+		var docText string
+		switch ext {
+		case ".pdf":
+			extracted, err := ExtractPDFText(data)
+			if err != nil {
+				report.FilesSkipped++
+				return nil
+			}
+			docText = extracted
+		case ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp":
+			extracted, err := ExtractOfficeText(ext, data)
+			if err != nil {
+				report.FilesSkipped++
+				return nil
+			}
+			docText = extracted
+		default:
+			docText = string(data)
+		}
+
+		redacted, _ := RedactSecrets(docText)
 		chunks := chunkDocContent(redacted, ext == ".md")
 
 		now := time.Now().UTC().Format(time.RFC3339Nano)

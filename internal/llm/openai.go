@@ -118,6 +118,14 @@ func (p *OpenAIProvider) ListModels(ctx context.Context) ([]string, error) {
 func (p *OpenAIProvider) StreamChat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (*ChatResponse, error) {
 	apiKey, baseURL := p.credentials()
 
+	type oaiImageURL struct {
+		URL string `json:"url"`
+	}
+	type oaiContentPart struct {
+		Type     string       `json:"type"`
+		Text     string       `json:"text,omitempty"`
+		ImageURL *oaiImageURL `json:"image_url,omitempty"`
+	}
 	type oaiToolCall struct {
 		ID       string `json:"id"`
 		Type     string `json:"type"`
@@ -128,7 +136,7 @@ func (p *OpenAIProvider) StreamChat(ctx context.Context, req ChatRequest, onEven
 	}
 	type oaiMessage struct {
 		Role       string        `json:"role"`
-		Content    string        `json:"content,omitempty"`
+		Content    any           `json:"content,omitempty"`
 		ToolCalls  []oaiToolCall `json:"tool_calls,omitempty"`
 		ToolCallID string        `json:"tool_call_id,omitempty"`
 	}
@@ -140,8 +148,29 @@ func (p *OpenAIProvider) StreamChat(ctx context.Context, req ChatRequest, onEven
 	for _, m := range req.Messages {
 		om := oaiMessage{
 			Role:       string(m.Role),
-			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		if len(m.Images) > 0 {
+			parts := make([]oaiContentPart, 0, 1+len(m.Images))
+			if m.Content != "" {
+				parts = append(parts, oaiContentPart{Type: "text", Text: m.Content})
+			}
+			for _, img := range m.Images {
+				imgURL := strings.TrimSpace(img)
+				if imgURL == "" {
+					continue
+				}
+				if !strings.HasPrefix(imgURL, "data:") && !strings.HasPrefix(imgURL, "http://") && !strings.HasPrefix(imgURL, "https://") {
+					imgURL = "data:image/png;base64," + imgURL
+				}
+				parts = append(parts, oaiContentPart{
+					Type:     "image_url",
+					ImageURL: &oaiImageURL{URL: imgURL},
+				})
+			}
+			om.Content = parts
+		} else {
+			om.Content = m.Content
 		}
 		for _, tc := range m.ToolCalls {
 			var otc oaiToolCall

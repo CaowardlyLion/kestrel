@@ -4,6 +4,7 @@ import {
   Trash2,
   Send,
   Square,
+  ImagePlus,
   PanelRightOpen,
   PanelRightClose,
   Wrench,
@@ -16,8 +17,11 @@ import {
   Pin,
   ArrowRightLeft,
   Brain,
+  GitBranch,
+  Download,
+  MessageCircleQuestion,
 } from 'lucide-react';
-import { api, streamSSE } from '../api/client';
+import { api } from '../api/client';
 import type {
   AgentHandoff,
   ChatMessage,
@@ -43,10 +47,15 @@ interface LiveAssistantState {
   approvals: InlineApproval[];
 }
 
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
 export const ChatPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);
   const projects = useAppStore((s) => s.projects);
   const refreshCounts = useAppStore((s) => s.refreshCounts);
+  const pendingSessionId = useAppStore((s) => s.pendingSessionId);
+  const setPendingSessionId = useAppStore((s) => s.setPendingSessionId);
 
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -55,9 +64,20 @@ export const ChatPage: React.FC = () => {
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
 
   const [input, setInput] = useState('');
+  const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [liveState, setLiveState] = useState<LiveAssistantState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [btwOpen, setBtwOpen] = useState(false);
+  const [btwInput, setBtwInput] = useState('');
+  const [btwLoading, setBtwLoading] = useState(false);
+  const [btwResult, setBtwResult] = useState<{
+    question: string;
+    answer: string;
+  } | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [forkingId, setForkingId] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerMemories, setDrawerMemories] = useState<Memory[]>([]);
@@ -65,11 +85,20 @@ export const ChatPage: React.FC = () => {
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     loadSessions();
   }, []);
+
+  useEffect(() => {
+    if (pendingSessionId) {
+      setActiveSessionId(pendingSessionId);
+      setPendingSessionId(null);
+      loadSessions();
+    }
+  }, [pendingSessionId, setPendingSessionId]);
 
   useEffect(() => {
     if (!selectedAgentId && agents.length > 0) {
@@ -186,6 +215,66 @@ export const ChatPage: React.FC = () => {
     }
   };
 
+  const readImageFiles = (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((f) =>
+      f.type.startsWith('image/'),
+    );
+    if (imageFiles.length === 0) return;
+
+    const remaining = MAX_IMAGES - attachedImages.length;
+    if (remaining <= 0) {
+      setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
+      return;
+    }
+
+    if (imageFiles.length > remaining) {
+      setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
+    }
+
+    for (const file of imageFiles.slice(0, remaining)) {
+      if (file.size > MAX_IMAGE_BYTES) {
+        setErrorMsg('Each image must be 5 MB or smaller.');
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!result) return;
+        setAttachedImages((prev) =>
+          prev.length < MAX_IMAGES ? [...prev, result] : prev,
+        );
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      readImageFiles(e.target.files);
+    }
+    e.target.value = '';
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const file = items[i].getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      readImageFiles(files);
+    }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setAttachedImages((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const handleStop = () => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -194,7 +283,8 @@ export const ChatPage: React.FC = () => {
 
   const handleSend = async () => {
     const text = input.trim();
-    if (!text || streaming) return;
+    const imagesToSend = [...attachedImages];
+    if ((!text && imagesToSend.length === 0) || streaming) return;
     setErrorMsg(null);
 
     let sessionId = activeSessionId;
@@ -206,7 +296,7 @@ export const ChatPage: React.FC = () => {
       }
       try {
         const created = await api.createSession({
-          title: text.slice(0, 42),
+          title: (text || 'Image message').slice(0, 42),
           agent_id: agentId,
           project_id: selectedProjectId || null,
         });
@@ -226,10 +316,12 @@ export const ChatPage: React.FC = () => {
       session_id: sessionId,
       role: 'user',
       content: text,
+      images: imagesToSend.length > 0 ? imagesToSend : undefined,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticUser]);
     setInput('');
+    setAttachedImages([]);
     setStreaming(true);
     setLiveState({ content: '', toolCalls: [], approvals: [] });
 
@@ -237,12 +329,11 @@ export const ChatPage: React.FC = () => {
     abortRef.current = controller;
 
     try {
-      await streamSSE<Record<string, unknown>>(
-        `/api/sessions/${sessionId}/chat`,
+      await api.chatStream(
+        sessionId,
         {
-          method: 'POST',
-          body: { content: text },
-          signal: controller.signal,
+          content: text,
+          images: imagesToSend.length > 0 ? imagesToSend : undefined,
         },
         (ev) => {
           const d = ev.data ?? {};
@@ -304,6 +395,7 @@ export const ChatPage: React.FC = () => {
             loadSessions();
           }
         },
+        controller.signal,
       );
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -344,6 +436,74 @@ export const ChatPage: React.FC = () => {
       refreshCounts();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Approval failed');
+    }
+  };
+
+  const handleForkFromMessage = async (messageId: string) => {
+    if (!activeSessionId || forkingId) return;
+    setForkingId(messageId);
+    setErrorMsg(null);
+    try {
+      const currentSession = sessions.find((s) => s.id === activeSessionId);
+      const baseTitle = currentSession?.title || 'Chat';
+      const res = await api.forkSession(activeSessionId, {
+        up_to_message_id: messageId,
+        title: `${baseTitle} (Fork)`,
+      });
+      const forked = res.session ?? res;
+      if (forked?.id) {
+        setSessions((prev) => [forked, ...prev.filter((s) => s.id !== forked.id)]);
+        setActiveSessionId(forked.id);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Fork failed');
+    } finally {
+      setForkingId(null);
+    }
+  };
+
+  const handleExportMarkdown = async () => {
+    if (!activeSessionId || exporting) return;
+    setExporting(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.exportSession(activeSessionId);
+      const md = res?.markdown ?? '';
+      const currentSession = sessions.find((s) => s.id === activeSessionId);
+      const slug = (currentSession?.title || 'chat-export')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug || 'chat-export'}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleBtwSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = btwInput.trim();
+    if (!activeSessionId || !q || btwLoading) return;
+    setBtwLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.btwSession(activeSessionId, q);
+      setBtwResult({ question: q, answer: res?.answer ?? '' });
+      setBtwInput('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '/btw request failed');
+    } finally {
+      setBtwLoading(false);
     }
   };
 
@@ -426,17 +586,44 @@ export const ChatPage: React.FC = () => {
             </select>
           </div>
 
-          <button
-            onClick={() => setDrawerOpen((v) => !v)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-          >
-            {drawerOpen ? (
-              <PanelRightClose className="w-3.5 h-3.5" />
-            ) : (
-              <PanelRightOpen className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2">
+            {activeSessionId && (
+              <>
+                <button
+                  onClick={() => setBtwOpen((v) => !v)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                    btwOpen
+                      ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-500'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                  }`}
+                  title="Ask an ephemeral /btw side question"
+                >
+                  <MessageCircleQuestion className="w-3.5 h-3.5" />
+                  /btw
+                </button>
+                <button
+                  onClick={handleExportMarkdown}
+                  disabled={exporting}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer disabled:opacity-50"
+                  title="Export session as Markdown"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {exporting ? 'Exporting…' : 'Export MD'}
+                </button>
+              </>
             )}
-            Context
-          </button>
+            <button
+              onClick={() => setDrawerOpen((v) => !v)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+            >
+              {drawerOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5" />
+              )}
+              Context
+            </button>
+          </div>
         </header>
 
         {/* Messages */}
@@ -454,7 +641,16 @@ export const ChatPage: React.FC = () => {
           )}
 
           {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
+            <MessageBubble
+              key={m.id}
+              message={m}
+              onFork={
+                activeSessionId && !m.id.startsWith('local-')
+                  ? () => handleForkFromMessage(m.id)
+                  : undefined
+              }
+              forking={forkingId === m.id}
+            />
           ))}
 
           {liveState && (
@@ -508,7 +704,7 @@ export const ChatPage: React.FC = () => {
 
               <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-4 py-3">
                 {liveState.content ? (
-                  <MarkdownView content={liveState.content} />
+                  <AssistantContent content={liveState.content} />
                 ) : (
                   <div className="flex items-center gap-2 text-xs text-zinc-400">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -528,40 +724,139 @@ export const ChatPage: React.FC = () => {
           <div ref={bottomRef} />
         </div>
 
+        {/* /btw Side Question Panel & Callout */}
+        {(btwOpen || btwResult) && activeSessionId && (
+          <div className="px-4 py-2.5 border-t border-zinc-200 dark:border-zinc-800/80 bg-indigo-500/5 space-y-2">
+            <div className="max-w-4xl mx-auto space-y-2">
+              {btwOpen && (
+                <form onSubmit={handleBtwSubmit} className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-semibold text-indigo-500 shrink-0">
+                    /btw
+                  </span>
+                  <input
+                    value={btwInput}
+                    onChange={(e) => setBtwInput(e.target.value)}
+                    placeholder="Ask an ephemeral side question without adding to chat history…"
+                    className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                  <button
+                    type="submit"
+                    disabled={btwLoading || !btwInput.trim()}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                  >
+                    {btwLoading ? 'Asking…' : 'Ask'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBtwOpen(false)}
+                    className="p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                    title="Close /btw input"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              )}
+
+              {btwResult && (
+                <div className="rounded-xl border border-indigo-500/30 bg-white dark:bg-zinc-900 p-3 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-indigo-500">
+                      /btw: {btwResult.question}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBtwResult(null)}
+                      className="p-0.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                      title="Dismiss"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <MarkdownView content={btwResult.answer} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Composer */}
         <div className="p-4 border-t border-zinc-200 dark:border-zinc-800/80 bg-white/70 dark:bg-zinc-950/70">
-          <div className="max-w-4xl mx-auto flex items-end gap-2">
-            <textarea
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-              placeholder="Message your agent… (Enter to send, Shift+Enter for newline)"
-              className="flex-1 resize-none rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-            />
-            {streaming ? (
-              <button
-                onClick={handleStop}
-                className="h-10 px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-              >
-                <Square className="w-3.5 h-3.5" />
-                Stop
-              </button>
-            ) : (
-              <button
-                onClick={handleSend}
-                disabled={!input.trim()}
-                className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Send
-              </button>
+          <div className="max-w-4xl mx-auto space-y-2">
+            {attachedImages.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {attachedImages.map((src, idx) => (
+                  <div
+                    key={idx}
+                    className="relative group rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900"
+                  >
+                    <img
+                      src={src}
+                      alt={`Attachment ${idx + 1}`}
+                      className="w-16 h-16 object-cover block"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveImage(idx)}
+                      className="absolute top-1 right-1 p-0.5 rounded-full bg-zinc-950/75 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                      title="Remove image"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
+            <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={streaming || attachedImages.length >= MAX_IMAGES}
+                title="Attach image (max 4, 5 MB each)"
+                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" />
+              </button>
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onPaste={handlePaste}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder="Message your agent… (Enter to send, Shift+Enter for newline, paste or attach images)"
+                className="flex-1 resize-none rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+              />
+              {streaming ? (
+                <button
+                  onClick={handleStop}
+                  className="h-10 px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  onClick={handleSend}
+                  disabled={!input.trim() && attachedImages.length === 0}
+                  className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Send
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -749,13 +1044,90 @@ const ToolCallCard: React.FC<{ tool: ToolCallItem }> = ({ tool }) => {
   );
 };
 
-const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
+function extractThinking(content: string): {
+  thinking: string;
+  answer: string;
+} {
+  const openTag = '<think>';
+  const closeTag = '</think>';
+  const thinkParts: string[] = [];
+  const answerParts: string[] = [];
+
+  let rest = content;
+  while (rest.length > 0) {
+    const lower = rest.toLowerCase();
+    const openIdx = lower.indexOf(openTag);
+    if (openIdx < 0) {
+      answerParts.push(rest);
+      break;
+    }
+    if (openIdx > 0) {
+      answerParts.push(rest.slice(0, openIdx));
+    }
+    const afterOpen = rest.slice(openIdx + openTag.length);
+    const closeIdx = afterOpen.toLowerCase().indexOf(closeTag);
+    if (closeIdx < 0) {
+      const t = afterOpen.trim();
+      if (t) thinkParts.push(t);
+      break;
+    }
+    const t = afterOpen.slice(0, closeIdx).trim();
+    if (t) thinkParts.push(t);
+    rest = afterOpen.slice(closeIdx + closeTag.length);
+  }
+
+  return {
+    thinking: thinkParts.join('\n\n').trim(),
+    answer: answerParts.join('').trim(),
+  };
+}
+
+const AssistantContent: React.FC<{ content: string }> = ({ content }) => {
+  const { thinking, answer } = extractThinking(content);
+  return (
+    <div className="space-y-2.5">
+      {thinking && (
+        <details className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3 py-2 text-xs">
+          <summary className="cursor-pointer select-none font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
+            Reasoning
+          </summary>
+          <div className="mt-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap font-mono text-[11px]">
+            {thinking}
+          </div>
+        </details>
+      )}
+      {answer && <MarkdownView content={answer} />}
+    </div>
+  );
+};
+
+const MessageBubble: React.FC<{
+  message: ChatMessage;
+  onFork?: () => void;
+  forking?: boolean;
+}> = ({ message, onFork, forking }) => {
   const isUser = message.role === 'user';
   let parsedTools: ToolCallItem[] = message.tool_calls ?? [];
   if (parsedTools.length === 0 && message.tool_calls_json) {
     try {
       const p = JSON.parse(message.tool_calls_json);
       if (Array.isArray(p)) parsedTools = p;
+    } catch {
+      // ignore
+    }
+  }
+
+  let attachedImgs: string[] = Array.isArray(message.images)
+    ? message.images
+    : [];
+  if (attachedImgs.length === 0 && message.metadata_json) {
+    try {
+      const meta = JSON.parse(message.metadata_json);
+      if (meta && Array.isArray(meta.images)) {
+        attachedImgs = meta.images.filter(
+          (v: unknown): v is string => typeof v === 'string',
+        );
+      }
     } catch {
       // ignore
     }
@@ -774,9 +1146,9 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
   }
 
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+    <div className={`group flex ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`max-w-3xl rounded-2xl px-4 py-3 ${
+        className={`relative max-w-3xl rounded-2xl px-4 py-3 ${
           isUser
             ? 'bg-indigo-600 text-white text-sm'
             : 'w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800'
@@ -790,9 +1162,43 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
           </div>
         )}
         {isUser ? (
-          <div className="whitespace-pre-wrap">{message.content}</div>
+          <div className="space-y-2">
+            {attachedImgs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {attachedImgs.map((src, idx) => (
+                  <img
+                    key={idx}
+                    src={src}
+                    alt={`Attachment ${idx + 1}`}
+                    className="max-h-48 max-w-full rounded-lg object-contain border border-white/20"
+                  />
+                ))}
+              </div>
+            )}
+            {message.content && (
+              <div className="whitespace-pre-wrap">{message.content}</div>
+            )}
+          </div>
         ) : (
-          <MarkdownView content={message.content || ''} />
+          <AssistantContent content={message.content || ''} />
+        )}
+        {onFork && (
+          <div className="mt-2 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={onFork}
+              disabled={forking}
+              title="Fork session from this message"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+                isUser
+                  ? 'bg-white/15 hover:bg-white/25 text-white'
+                  : 'bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
+              }`}
+            >
+              <GitBranch className="w-3 h-3" />
+              {forking ? 'Forking…' : 'Fork'}
+            </button>
+          </div>
         )}
       </div>
     </div>

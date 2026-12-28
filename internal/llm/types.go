@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // Role identifies the sender of a conversation message.
@@ -27,6 +28,7 @@ const (
 type Message struct {
 	Role       Role       `json:"role"`
 	Content    string     `json:"content,omitempty"`
+	Images     []string   `json:"images,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	ToolName   string     `json:"tool_name,omitempty"`
@@ -92,4 +94,28 @@ type Provider interface {
 type Embedder interface {
 	Model() string
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// parseImageDataURI extracts the MIME media type and raw base64 payload from
+// a data URI (e.g. "data:image/jpeg;base64,...") or raw base64 string.
+func parseImageDataURI(img string) (mediaType, data string) {
+	img = strings.TrimSpace(img)
+	if img == "" {
+		return "", ""
+	}
+	mediaType = "image/png"
+	if strings.HasPrefix(img, "data:") {
+		if idx := strings.IndexByte(img, ','); idx != -1 {
+			meta := img[len("data:"):idx]
+			data = img[idx+1:]
+			if semi := strings.IndexByte(meta, ';'); semi != -1 {
+				meta = meta[:semi]
+			}
+			if meta != "" {
+				mediaType = meta
+			}
+			return mediaType, data
+		}
+	}
+	return mediaType, img
 }

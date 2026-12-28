@@ -10,6 +10,7 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AgentsPage } from './pages/AgentsPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { AuditPage } from './pages/AuditPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export const App: React.FC = () => {
@@ -36,6 +37,8 @@ export const App: React.FC = () => {
         return <MemoryPage />;
       case 'projects':
         return <ProjectsPage />;
+      case 'audit':
+        return <AuditPage />;
       case 'settings':
         return <SettingsPage />;
     }

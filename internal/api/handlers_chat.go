@@ -98,19 +98,20 @@ func (s *Server) handleListSessionMessages(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleChatSSE(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Content string `json:"content"`
+		Content string   `json:"content"`
+		Images  []string `json:"images"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if strings.TrimSpace(req.Content) == "" {
-		writeError(w, http.StatusBadRequest, "content is required")
+	if strings.TrimSpace(req.Content) == "" && len(req.Images) == 0 {
+		writeError(w, http.StatusBadRequest, "content or images is required")
 		return
 	}
 
 	flusher := prepareSSE(w)
-	_ = s.agent.RunChatTurn(r.Context(), id, req.Content, func(ev agent.ChatEvent) {
+	_ = s.agent.RunChatTurnWithImages(r.Context(), id, req.Content, req.Images, func(ev agent.ChatEvent) {
 		data := ev.Data
 		if data == nil {
 			data = map[string]any{}

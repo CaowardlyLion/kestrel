@@ -135,6 +135,9 @@ func runServe(args []string) error {
 	srv := api.NewServer(cfg, store, authSvc, router, memEng, sb, toolReg, agentEng, workers, sched, mcpBridge)
 	srv.SetNightRunner(nightRunner)
 	srv.SetMeetingService(meetingSvc)
+	if err := srv.LoadCustomProviders(ctx); err != nil {
+		return fmt.Errorf("load custom providers: %w", err)
+	}
 
 	workers.Start(ctx)
 	if err := sched.Start(ctx); err != nil {
@@ -185,6 +188,7 @@ func runServe(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	_ = srv.Close()
 	nightRunner.Stop()
 	sched.Stop()
 	workers.Stop()

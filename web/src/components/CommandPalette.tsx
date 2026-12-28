@@ -8,13 +8,14 @@ import {
   Bot,
   Brain,
   FolderGit2,
+  ScrollText,
   Settings,
   CornerDownLeft,
   Sparkles,
 } from 'lucide-react';
 import { useAppStore, type ViewId } from '../stores/appStore';
 import { api } from '../api/client';
-import type { Memory } from '../api/types';
+import type { Memory, MessageSearchHit } from '../api/types';
 
 interface NavTarget {
   id: ViewId;
@@ -31,6 +32,7 @@ const NAV_TARGETS: NavTarget[] = [
   { id: 'agents', label: 'Agents & Tools', hint: 'Models, skills, grants', icon: Bot },
   { id: 'memory', label: 'Memory & Handoffs', hint: 'Drawers, facts, handoffs', icon: Brain },
   { id: 'projects', label: 'Projects & MCP', hint: 'Sync & capability tokens', icon: FolderGit2 },
+  { id: 'audit', label: 'Audit & Ops', hint: 'Audit log, usage, MCP, workflows', icon: ScrollText },
   { id: 'settings', label: 'Settings', hint: 'API keys, Ollama, theme', icon: Settings },
 ];
 
@@ -38,9 +40,11 @@ export const CommandPalette: React.FC = () => {
   const open = useAppStore((s) => s.commandPaletteOpen);
   const setOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const setPendingSessionId = useAppStore((s) => s.setPendingSessionId);
 
   const [query, setQuery] = useState('');
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [messageHits, setMessageHits] = useState<MessageSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
@@ -60,6 +64,7 @@ export const CommandPalette: React.FC = () => {
     if (!open) {
       setQuery('');
       setMemories([]);
+      setMessageHits([]);
       return;
     }
   }, [open]);
@@ -68,6 +73,7 @@ export const CommandPalette: React.FC = () => {
     const q = query.trim();
     if (!open || q.length < 2) {
       setMemories([]);
+      setMessageHits([]);
       setSearching(false);
       return;
     }
@@ -75,10 +81,15 @@ export const CommandPalette: React.FC = () => {
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await api.searchMemories({ query: q, limit: 6 });
-        setMemories(Array.isArray(res) ? res : []);
+        const [memRes, msgRes] = await Promise.all([
+          api.searchMemories({ query: q, limit: 6 }).catch(() => []),
+          api.searchMessages(q).catch(() => ({ hits: [] })),
+        ]);
+        setMemories(Array.isArray(memRes) ? memRes : []);
+        setMessageHits(Array.isArray(msgRes?.hits) ? msgRes.hits.slice(0, 6) : []);
       } catch {
         setMemories([]);
+        setMessageHits([]);
       } finally {
         setSearching(false);
       }
@@ -158,46 +169,90 @@ export const CommandPalette: React.FC = () => {
           )}
 
           {query.trim().length >= 2 && (
-            <div>
-              <div className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Sparkles className="w-3 h-3 text-indigo-400" />
-                Semantic Memory Results
-                {searching && (
-                  <span className="text-[10px] lowercase font-normal text-zinc-500">
-                    searching…
-                  </span>
+            <>
+              <div>
+                <div className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <MessageSquare className="w-3 h-3 text-emerald-400" />
+                  Chat Messages
+                  {searching && (
+                    <span className="text-[10px] lowercase font-normal text-zinc-500">
+                      searching…
+                    </span>
+                  )}
+                </div>
+                {messageHits.length === 0 && !searching ? (
+                  <div className="px-3 py-2 text-xs text-zinc-500">
+                    No matching chat messages found.
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {messageHits.map((hit) => (
+                      <button
+                        key={hit.message_id}
+                        onClick={() => {
+                          setPendingSessionId(hit.session_id);
+                          jumpTo('chat');
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <span className="text-[10px] font-medium uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500">
+                            {hit.role}
+                          </span>
+                          <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 truncate">
+                            {hit.session_title || 'Chat Session'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2">
+                          {hit.snippet || hit.content}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-              {memories.length === 0 && !searching ? (
-                <div className="px-3 py-3 text-xs text-zinc-500">
-                  No matching memories found.
+
+              <div>
+                <div className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3 text-indigo-400" />
+                  Semantic Memory Results
+                  {searching && (
+                    <span className="text-[10px] lowercase font-normal text-zinc-500">
+                      searching…
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <div className="space-y-1">
-                  {memories.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => jumpTo('memory')}
-                      className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-[10px] font-medium uppercase px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
-                          {m.drawer_kind}
-                        </span>
-                        {m.topic_key && (
-                          <span className="text-[11px] font-mono text-zinc-400">
-                            {m.topic_key}
+                {memories.length === 0 && !searching ? (
+                  <div className="px-3 py-2 text-xs text-zinc-500">
+                    No matching memories found.
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {memories.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => jumpTo('memory')}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <span className="text-[10px] font-medium uppercase px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                            {m.drawer_kind}
                           </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2">
-                        {m.content}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                          {m.topic_key && (
+                            <span className="text-[11px] font-mono text-zinc-400">
+                              {m.topic_key}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2">
+                          {m.content}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>

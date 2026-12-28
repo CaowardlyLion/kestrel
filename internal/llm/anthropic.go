@@ -105,9 +105,15 @@ func (p *AnthropicProvider) ListModels(ctx context.Context) ([]string, error) {
 func (p *AnthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (*ChatResponse, error) {
 	apiKey, baseURL := p.credentials()
 
+	type antImageSource struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+	}
 	type antContentBlock struct {
 		Type      string          `json:"type"`
 		Text      string          `json:"text,omitempty"`
+		Source    *antImageSource `json:"source,omitempty"`
 		ID        string          `json:"id,omitempty"`
 		Name      string          `json:"name,omitempty"`
 		Input     json.RawMessage `json:"input,omitempty"`
@@ -124,7 +130,29 @@ func (p *AnthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onE
 		m := req.Messages[i]
 		switch m.Role {
 		case RoleUser:
-			msgs = append(msgs, antMessage{Role: "user", Content: m.Content})
+			if len(m.Images) == 0 {
+				msgs = append(msgs, antMessage{Role: "user", Content: m.Content})
+				continue
+			}
+			var blocks []antContentBlock
+			for _, img := range m.Images {
+				mediaType, data := parseImageDataURI(img)
+				if data == "" {
+					continue
+				}
+				blocks = append(blocks, antContentBlock{
+					Type: "image",
+					Source: &antImageSource{
+						Type:      "base64",
+						MediaType: mediaType,
+						Data:      data,
+					},
+				})
+			}
+			if m.Content != "" {
+				blocks = append(blocks, antContentBlock{Type: "text", Text: m.Content})
+			}
+			msgs = append(msgs, antMessage{Role: "user", Content: blocks})
 		case RoleAssistant:
 			if len(m.ToolCalls) == 0 {
 				msgs = append(msgs, antMessage{Role: "assistant", Content: m.Content})
