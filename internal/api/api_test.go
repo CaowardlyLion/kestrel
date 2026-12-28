@@ -411,3 +411,303 @@ func TestChatSSEStreaming(t *testing.T) {
 		t.Fatalf("expected final event 'done', got %v", events)
 	}
 }
+
+type capturingMockLLMProvider struct {
+	name      string
+	lastReq   llm.ChatRequest
+	onStream  func(ctx context.Context, onEvent func(llm.StreamEvent)) (*llm.ChatResponse, error)
+}
+
+func (m *capturingMockLLMProvider) Name() string  { return m.name }
+func (m *capturingMockLLMProvider) IsLocal() bool { return true }
+func (m *capturingMockLLMProvider) ListModels(ctx context.Context) ([]string, error) {
+	return []string{"cap-model-1"}, nil
+}
+func (m *capturingMockLLMProvider) StreamChat(ctx context.Context, req llm.ChatRequest, onEvent func(llm.StreamEvent)) (*llm.ChatResponse, error) {
+	m.lastReq = req
+	if m.onStream != nil {
+		return m.onStream(ctx, onEvent)
+	}
+	if onEvent != nil {
+		onEvent(llm.StreamEvent{Type: llm.EventDelta, Delta: "Captured reply"})
+	}
+	return &llm.ChatResponse{Content: "Captured reply"}, nil
+}
+
+func TestChatUXPinArchiveDeleteTruncateAndOptions(t *testing.T) {
+	srv, store, router := newTestServer(t, true)
+	capProv := &capturingMockLLMProvider{name: "capture"}
+	router.Register(capProv)
+
+	// Create default agent and specialist agent
+	rr := doReq(t, srv, http.MethodPost, "/api/agents", map[string]any{
+		"name":     "PrimaryBot",
+		"provider": "capture",
+		"model":    "base-model",
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST primary agent = %d: %s", rr.Code, rr.Body.String())
+	}
+	var primaryAg db.Agent
+	_ = json.Unmarshal(rr.Body.Bytes(), &primaryAg)
+
+	rr = doReq(t, srv, http.MethodPost, "/api/agents", map[string]any{
+		"name":     "Reviewer",
+		"provider": "capture",
+		"model":    "reviewer-model",
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST reviewer agent = %d: %s", rr.Code, rr.Body.String())
+	}
+	var reviewerAg db.Agent
+	_ = json.Unmarshal(rr.Body.Bytes(), &reviewerAg)
+
+	// 1. Pin & Archive ordering
+	rr = doReq(t, srv, http.MethodPost, "/api/sessions", map[string]any{
+		"title":    "Older Session",
+		"agent_id": primaryAg.ID,
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST session1 = %d: %s", rr.Code, rr.Body.String())
+	}
+	var s1 db.ChatSession
+	_ = json.Unmarshal(rr.Body.Bytes(), &s1)
+
+	rr = doReq(t, srv, http.MethodPost, "/api/sessions", map[string]any{
+		"title":    "Newer Session",
+		"agent_id": primaryAg.ID,
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST session2 = %d: %s", rr.Code, rr.Body.String())
+	}
+	var s2 db.ChatSession
+	_ = json.Unmarshal(rr.Body.Bytes(), &s2)
+
+	// Pin s1, archive s2
+	rr = doReq(t, srv, http.MethodPut, "/api/sessions/"+s1.ID, map[string]any{
+		"pinned": true,
+	}, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT pin s1 = %d: %s", rr.Code, rr.Body.String())
+	}
+	var s1Updated db.ChatSession
+	_ = json.Unmarshal(rr.Body.Bytes(), &s1Updated)
+	if !s1Updated.Pinned || s1Updated.Archived {
+		t.Fatalf("expected s1 pinned=true archived=false, got %+v", s1Updated)
+	}
+
+	rr = doReq(t, srv, http.MethodPut, "/api/sessions/"+s2.ID, map[string]any{
+		"archived": true,
+	}, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT archive s2 = %d: %s", rr.Code, rr.Body.String())
+	}
+	var s2Updated db.ChatSession
+	_ = json.Unmarshal(rr.Body.Bytes(), &s2Updated)
+	if !s2Updated.Archived || s2Updated.Pinned {
+		t.Fatalf("expected s2 archived=true pinned=false, got %+v", s2Updated)
+	}
+
+	rr = doReq(t, srv, http.MethodGet, "/api/sessions", nil, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET /api/sessions = %d: %s", rr.Code, rr.Body.String())
+	}
+	var listed []db.ChatSession
+	_ = json.Unmarshal(rr.Body.Bytes(), &listed)
+	if len(listed) < 2 || listed[0].ID != s1.ID {
+		t.Fatalf("expected pinned session %s first, got %+v", s1.ID, listed)
+	}
+
+	// 2. Message delete & truncate_after=1
+	ctx := context.Background()
+	m1 := db.ChatMessage{SessionID: s1.ID, Role: "user", Content: "msg1"}
+	m2 := db.ChatMessage{SessionID: s1.ID, Role: "assistant", Content: "msg2"}
+	m3 := db.ChatMessage{SessionID: s1.ID, Role: "user", Content: "msg3"}
+	m4 := db.ChatMessage{SessionID: s1.ID, Role: "assistant", Content: "msg4"}
+	for _, msg := range []*db.ChatMessage{&m1, &m2, &m3, &m4} {
+		if err := store.AddMessage(ctx, msg); err != nil {
+			t.Fatalf("AddMessage: %v", err)
+		}
+	}
+
+	// Single delete m2
+	rr = doReq(t, srv, http.MethodDelete, "/api/sessions/"+s1.ID+"/messages/"+m2.ID, nil, nil)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("DELETE single msg = %d: %s", rr.Code, rr.Body.String())
+	}
+	msgs, _ := store.ListMessages(ctx, s1.ID)
+	if len(msgs) != 3 {
+		t.Fatalf("expected 3 messages after single delete, got %d", len(msgs))
+	}
+
+	// Truncate from m3 (deletes m3 and m4, leaving m1)
+	rr = doReq(t, srv, http.MethodDelete, "/api/sessions/"+s1.ID+"/messages/"+m3.ID+"?truncate_after=1", nil, nil)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("DELETE truncate msg = %d: %s", rr.Code, rr.Body.String())
+	}
+	msgs, _ = store.ListMessages(ctx, s1.ID)
+	if len(msgs) != 1 || msgs[0].ID != m1.ID {
+		t.Fatalf("expected only m1 remaining after truncate, got %+v", msgs)
+	}
+
+	// 3. @AgentName routing + model_override + files (with secret redaction & 64KiB cap)
+	oversize := strings.Repeat("a", 70*1024)
+	secretKey := "sk-ant-api03-1234567890abcdef1234567890abcdef"
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	chatBody, _ := json.Marshal(map[string]any{
+		"content":        "@Reviewer please inspect",
+		"model_override": "override-model-99",
+		"files": []map[string]string{
+			{"name": "notes.txt", "content": "api_key=" + secretKey + "\n" + oversize},
+		},
+	})
+	resp, err := http.Post(ts.URL+"/api/sessions/"+s1.ID+"/chat", "application/json", bytes.NewReader(chatBody))
+	if err != nil {
+		t.Fatalf("POST /chat: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var metaData map[string]any
+	scanner := bufio.NewScanner(resp.Body)
+	var curEv string
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "event: ") {
+			curEv = strings.TrimPrefix(line, "event: ")
+		} else if strings.HasPrefix(line, "data: ") && curEv == "meta" {
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &metaData)
+		}
+	}
+	if metaData["agent_id"] != reviewerAg.ID {
+		t.Fatalf("expected @Reviewer routing to agent %s, got %v", reviewerAg.ID, metaData["agent_id"])
+	}
+	if metaData["model"] != "override-model-99" {
+		t.Fatalf("expected model_override 'override-model-99' in meta, got %v", metaData["model"])
+	}
+	if capProv.lastReq.Model != "override-model-99" {
+		t.Fatalf("expected LLM request model 'override-model-99', got %q", capProv.lastReq.Model)
+	}
+	lastUserMsg := capProv.lastReq.Messages[len(capProv.lastReq.Messages)-1].Content
+	if !strings.Contains(lastUserMsg, `<attached-file name="notes.txt">`) {
+		t.Fatalf("expected attached-file tag in LLM message, got %q", lastUserMsg)
+	}
+	if strings.Contains(lastUserMsg, secretKey) {
+		t.Fatalf("expected secret key to be redacted in attached file")
+	}
+	if len(lastUserMsg) > 66*1024 {
+		t.Fatalf("expected attached file to be capped at 64 KiB, got len=%d", len(lastUserMsg))
+	}
+
+	// 4. Save partial streamed text on Stop (context canceled)
+	turnCtx, cancelTurn := context.WithCancel(context.Background())
+	capProv.onStream = func(sCtx context.Context, onEvent func(llm.StreamEvent)) (*llm.ChatResponse, error) {
+		if onEvent != nil {
+			onEvent(llm.StreamEvent{Type: llm.EventDelta, Delta: "Partial answer "})
+		}
+		cancelTurn()
+		return nil, context.Canceled
+	}
+	eng := srv.agent
+	if err := eng.RunChatTurnWithOptions(turnCtx, s2.ID, "stop me", agent.ChatTurnOptions{}, nil); err != nil {
+		t.Fatalf("RunChatTurnWithOptions on cancel: %v", err)
+	}
+	s2Msgs, _ := store.ListMessages(ctx, s2.ID)
+	if len(s2Msgs) != 2 || s2Msgs[1].Role != "assistant" || s2Msgs[1].Content != "Partial answer " {
+		t.Fatalf("expected partial assistant message saved on stop, got %+v", s2Msgs)
+	}
+}
+
+func TestMeetingParticipantsAndRoundSSE(t *testing.T) {
+	srv, _, _ := newTestServer(t, true)
+
+	// Create two agents
+	var a1, a2 db.Agent
+	rr := doReq(t, srv, http.MethodPost, "/api/agents", map[string]any{
+		"name": "Alpha", "provider": "mock", "model": "mock-model-1",
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST agent1 = %d", rr.Code)
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &a1)
+
+	rr = doReq(t, srv, http.MethodPost, "/api/agents", map[string]any{
+		"name": "Beta", "provider": "mock", "model": "mock-model-1",
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST agent2 = %d", rr.Code)
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &a2)
+
+	// Create meeting with a1 only
+	rr = doReq(t, srv, http.MethodPost, "/api/meetings", map[string]any{
+		"title":           "Design Sync",
+		"topic":           "Architecture",
+		"participant_ids": []string{a1.ID},
+	}, nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("POST /api/meetings = %d: %s", rr.Code, rr.Body.String())
+	}
+	var m agent.Meeting
+	_ = json.Unmarshal(rr.Body.Bytes(), &m)
+
+	// Update participants to [a1, a2]
+	rr = doReq(t, srv, http.MethodPut, "/api/meetings/"+m.ID+"/participants", map[string]any{
+		"participant_ids": []string{a1.ID, a2.ID},
+	}, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT participants = %d: %s", rr.Code, rr.Body.String())
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &m)
+	if len(m.ParticipantIDs) != 2 || m.ParticipantIDs[1] != a2.ID {
+		t.Fatalf("expected 2 participants [a1, a2], got %v", m.ParticipantIDs)
+	}
+
+	// Run autonomous round (empty prompt) with SSE
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/meetings/"+m.ID+"/round", strings.NewReader(`{"prompt":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST meeting round SSE: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("expected text/event-stream, got %q", ct)
+	}
+
+	var events []string
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "event: ") {
+			events = append(events, strings.TrimPrefix(line, "event: "))
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("scanner: %v", err)
+	}
+
+	// Expect agent_start, delta(s), agent_done for both agents, then done
+	hasStart, hasDelta, hasAgentDone, hasDone := 0, 0, 0, 0
+	for _, ev := range events {
+		switch ev {
+		case "agent_start":
+			hasStart++
+		case "delta":
+			hasDelta++
+		case "agent_done":
+			hasAgentDone++
+		case "done":
+			hasDone++
+		}
+	}
+	if hasStart != 2 || hasDelta < 2 || hasAgentDone != 2 || hasDone != 1 {
+		t.Fatalf("unexpected meeting SSE events (start=%d delta=%d agent_done=%d done=%d): %v", hasStart, hasDelta, hasAgentDone, hasDone, events)
+	}
+}

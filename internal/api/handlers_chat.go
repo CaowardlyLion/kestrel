@@ -81,6 +81,8 @@ func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
 		Title     *string `json:"title"`
 		AgentID   *string `json:"agent_id"`
 		ProjectID *string `json:"project_id"`
+		Pinned    *bool   `json:"pinned"`
+		Archived  *bool   `json:"archived"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -104,7 +106,7 @@ func (s *Server) handleUpdateSession(w http.ResponseWriter, r *http.Request) {
 		projectID = strings.TrimSpace(*req.ProjectID)
 	}
 
-	updated, err := s.store.UpdateSession(r.Context(), id, title, agentID, projectID)
+	updated, err := s.store.UpdateSessionMeta(r.Context(), id, &title, &agentID, &projectID, req.Pinned, req.Archived)
 	if err != nil {
 		handleStoreErr(w, err)
 		return
@@ -138,23 +140,48 @@ func (s *Server) handleListSessionMessages(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, msgs)
 }
 
+func (s *Server) handleDeleteSessionMessage(w http.ResponseWriter, r *http.Request) {
+	sessionID := r.PathValue("id")
+	msgID := r.PathValue("msgId")
+	truncateAfter := r.URL.Query().Get("truncate_after")
+
+	var err error
+	if truncateAfter == "1" || truncateAfter == "true" {
+		err = s.store.DeleteMessagesFrom(r.Context(), sessionID, msgID, true)
+	} else {
+		err = s.store.DeleteMessage(r.Context(), sessionID, msgID)
+	}
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleChatSSE(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Content string   `json:"content"`
-		Images  []string `json:"images"`
+		Content       string               `json:"content"`
+		Images        []string             `json:"images"`
+		Files         []agent.AttachedFile `json:"files"`
+		ModelOverride string               `json:"model_override"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if strings.TrimSpace(req.Content) == "" && len(req.Images) == 0 {
-		writeError(w, http.StatusBadRequest, "content or images is required")
+	if strings.TrimSpace(req.Content) == "" && len(req.Images) == 0 && len(req.Files) == 0 {
+		writeError(w, http.StatusBadRequest, "content, images, or files is required")
 		return
 	}
 
 	flusher := prepareSSE(w)
-	_ = s.agent.RunChatTurnWithImages(r.Context(), id, req.Content, req.Images, func(ev agent.ChatEvent) {
+	opts := agent.ChatTurnOptions{
+		Images:        req.Images,
+		Files:         req.Files,
+		ModelOverride: req.ModelOverride,
+	}
+	_ = s.agent.RunChatTurnWithOptions(r.Context(), id, req.Content, opts, func(ev agent.ChatEvent) {
 		data := ev.Data
 		if data == nil {
 			data = map[string]any{}

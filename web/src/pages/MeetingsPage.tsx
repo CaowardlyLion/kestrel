@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Plus,
   Users,
@@ -9,10 +9,12 @@ import {
   X,
   Bot,
   User,
+  Loader2,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { Meeting } from '../api/types';
+import type { Meeting, MeetingMessage } from '../api/types';
 import { useAppStore } from '../stores/appStore';
+import { MarkdownView } from '../components/MarkdownView';
 
 export const MeetingsPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);
@@ -28,9 +30,30 @@ export const MeetingsPage: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [runningRound, setRunningRound] = useState(false);
   const [roundError, setRoundError] = useState<string | null>(null);
+  const [liveTurn, setLiveTurn] = useState<{
+    agent_id: string;
+    agent_name: string;
+    content: string;
+  } | null>(null);
+  const [updatingParticipants, setUpdatingParticipants] = useState(false);
 
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [assignByDecision, setAssignByDecision] = useState<Record<string, string>>({});
+
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (liveTurn || runningRound) {
+      transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [liveTurn, runningRound, activeMeeting?.messages?.length]);
 
   useEffect(() => {
     loadMeetings();
@@ -88,24 +111,132 @@ export const MeetingsPage: React.FC = () => {
     }
   };
 
-  const handleRunRound = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeMeeting || !prompt.trim() || runningRound) return;
-    setRunningRound(true);
+  const handleToggleParticipant = async (agentId: string) => {
+    if (!activeMeeting || runningRound || updatingParticipants) return;
+    const current = activeMeeting.participant_ids || [];
+    const exists = current.includes(agentId);
+    if (exists && current.length <= 1) {
+      setRoundError('At least one participating agent is required.');
+      return;
+    }
+    const nextIds = exists
+      ? current.filter((id) => id !== agentId)
+      : [...current, agentId];
+    setUpdatingParticipants(true);
     setRoundError(null);
     try {
-      const updated = await api.runMeetingRound(activeMeeting.id, prompt.trim());
-      setActiveMeeting(updated);
-      setPrompt('');
+      const updated = await api.updateMeetingParticipants(
+        activeMeeting.id,
+        nextIds,
+      );
+      const merged: Meeting = updated?.id
+        ? updated
+        : { ...activeMeeting, participant_ids: nextIds };
+      setActiveMeeting(merged);
       setMeetings((prev) =>
-        prev.map((m) => (m.id === updated.id ? updated : m)),
+        prev.map((m) => (m.id === merged.id ? merged : m)),
       );
     } catch (err) {
       setRoundError(
-        err instanceof Error ? err.message : 'Failed to run meeting round',
+        err instanceof Error ? err.message : 'Failed to update participants',
       );
     } finally {
+      setUpdatingParticipants(false);
+    }
+  };
+
+  const handleRunRound = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMeeting || runningRound) return;
+    const trimmedPrompt = prompt.trim();
+    setRunningRound(true);
+    setRoundError(null);
+    setLiveTurn(null);
+    setPrompt('');
+
+    if (trimmedPrompt) {
+      const optimisticUserMsg: MeetingMessage = {
+        id: `local-user-${Date.now()}`,
+        speaker_type: 'user',
+        agent_name: 'You',
+        content: trimmedPrompt,
+        created_at: new Date().toISOString(),
+      };
+      setActiveMeeting((prev) =>
+        prev
+          ? { ...prev, messages: [...(prev.messages || []), optimisticUserMsg] }
+          : prev,
+      );
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      let receivedFinalMeeting = false;
+      await api.streamMeetingRound(
+        activeMeeting.id,
+        trimmedPrompt,
+        (ev) => {
+          const d = ev.data ?? {};
+          if (ev.event === 'agent_start') {
+            const agentId = String(d.agent_id ?? '');
+            const agentName = String(
+              d.agent_name ?? agentNameById(agentId) ?? 'Agent',
+            );
+            setLiveTurn({ agent_id: agentId, agent_name: agentName, content: '' });
+          } else if (ev.event === 'delta') {
+            const chunk = String(d.delta ?? d.text ?? d.content ?? '');
+            setLiveTurn((prev) =>
+              prev
+                ? { ...prev, content: prev.content + chunk }
+                : {
+                    agent_id: String(d.agent_id ?? ''),
+                    agent_name: agentNameById(String(d.agent_id ?? '')),
+                    content: chunk,
+                  },
+            );
+          } else if (ev.event === 'agent_done') {
+            setLiveTurn(null);
+            const msg = d.message as MeetingMessage | undefined;
+            if (msg && msg.id) {
+              setActiveMeeting((prev) => {
+                if (!prev) return prev;
+                const existing = prev.messages || [];
+                if (existing.some((m) => m.id === msg.id)) return prev;
+                return { ...prev, messages: [...existing, msg] };
+              });
+            }
+          } else if (ev.event === 'done') {
+            setLiveTurn(null);
+            const updated = d.meeting as Meeting | undefined;
+            if (updated && updated.id) {
+              receivedFinalMeeting = true;
+              setActiveMeeting(updated);
+              setMeetings((prev) =>
+                prev.map((m) => (m.id === updated.id ? updated : m)),
+              );
+            }
+          } else if (ev.event === 'error') {
+            setRoundError(String(d.error ?? d.message ?? 'Meeting round error'));
+          }
+        },
+        controller.signal,
+      );
+
+      if (!receivedFinalMeeting) {
+        await loadMeeting(activeMeeting.id);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setRoundError(
+          err instanceof Error ? err.message : 'Failed to run meeting round',
+        );
+      }
+    } finally {
+      setLiveTurn(null);
       setRunningRound(false);
+      abortRef.current = null;
     }
   };
 
@@ -248,14 +379,31 @@ export const MeetingsPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                {(activeMeeting.participant_ids || []).map((pid) => (
-                  <span
-                    key={pid}
-                    className="text-[11px] px-2.5 py-0.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white/50 dark:bg-white/[0.04] text-zinc-700 dark:text-zinc-300"
-                  >
-                    {agentNameById(pid)}
-                  </span>
-                ))}
+                {agents.map((ag) => {
+                  const active = (activeMeeting.participant_ids || []).includes(
+                    ag.id,
+                  );
+                  return (
+                    <button
+                      key={ag.id}
+                      type="button"
+                      disabled={runningRound || updatingParticipants}
+                      onClick={() => handleToggleParticipant(ag.id)}
+                      title={
+                        active
+                          ? `Remove ${ag.name} from meeting`
+                          : `Add ${ag.name} to meeting`
+                      }
+                      className={`text-[11px] px-2.5 py-0.5 rounded-full border transition-all duration-150 cursor-pointer disabled:opacity-50 ${
+                        active
+                          ? 'border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.12] text-zinc-950 dark:text-white font-medium'
+                          : 'border-black/[0.07] dark:border-white/[0.08] bg-transparent text-zinc-400 dark:text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:border-black/15 dark:hover:border-white/15'
+                      }`}
+                    >
+                      {ag.name}
+                    </button>
+                  );
+                })}
               </div>
             </header>
 
@@ -272,13 +420,13 @@ export const MeetingsPage: React.FC = () => {
                   </button>
                 </div>
               )}
-              {(!activeMeeting.messages || activeMeeting.messages.length === 0) ? (
+              {(!activeMeeting.messages || activeMeeting.messages.length === 0) && !liveTurn ? (
                 <div className="text-center py-16 text-xs text-zinc-500">
-                  No messages yet. Enter a prompt below and click "Run Round" to have each participating agent respond in sequence.
+                  No messages yet. Enter a prompt below or click "Autonomous Round" to have participating agents discuss in sequence.
                 </div>
               ) : (
                 <div className="max-w-3xl mx-auto divide-y divide-black/[0.06] dark:divide-white/[0.06]">
-                  {activeMeeting.messages.map((msg) => {
+                  {(activeMeeting.messages || []).map((msg) => {
                     const isUser = msg.speaker_type === 'user';
                     return (
                       <div
@@ -300,12 +448,34 @@ export const MeetingsPage: React.FC = () => {
                             {new Date(msg.created_at).toLocaleTimeString()}
                           </span>
                         </div>
-                        <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
-                          {msg.content}
-                        </p>
+                        {isUser ? (
+                          <p className="text-sm text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                            {msg.content}
+                          </p>
+                        ) : (
+                          <MarkdownView content={msg.content || ''} className="text-sm leading-relaxed" />
+                        )}
                       </div>
                     );
                   })}
+                  {liveTurn && (
+                    <div className="py-4 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold flex items-center gap-1.5">
+                          <Bot className="w-3.5 h-3.5 text-emerald-500" />
+                          {liveTurn.agent_name}
+                          <Loader2 className="w-3 h-3 animate-spin text-zinc-400" />
+                        </span>
+                        <span className="text-[10px] text-zinc-400">streaming</span>
+                      </div>
+                      {liveTurn.content ? (
+                        <MarkdownView content={liveTurn.content} className="text-sm leading-relaxed" />
+                      ) : (
+                        <div className="text-xs text-zinc-400">Thinking…</div>
+                      )}
+                    </div>
+                  )}
+                  <div ref={transcriptEndRef} />
                 </div>
               )}
             </div>
@@ -323,17 +493,21 @@ export const MeetingsPage: React.FC = () => {
               <input
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Ask the room a question or propose a topic for this round…"
+                placeholder="Ask the room a question, or leave empty for an autonomous round…"
                 disabled={runningRound}
                 className="flex-1 h-9 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-white/60 dark:bg-white/[0.04] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-white/20"
               />
               <button
                 type="submit"
-                disabled={runningRound || !prompt.trim()}
-                className="h-9 flex items-center gap-1.5 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40"
+                disabled={runningRound || (activeMeeting.participant_ids?.length || 0) === 0}
+                className="h-9 flex items-center gap-1.5 px-4 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-40 shrink-0"
               >
                 <Play className="w-3.5 h-3.5" />
-                {runningRound ? 'Running Round…' : 'Run Round'}
+                {runningRound
+                  ? 'Running Round…'
+                  : prompt.trim()
+                    ? 'Run Round'
+                    : 'Autonomous Round'}
               </button>
             </form>
           </div>

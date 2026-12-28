@@ -218,20 +218,71 @@ func (s *MeetingService) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
+// UpdateParticipants replaces the participant agent IDs on a meeting.
+func (s *MeetingService) UpdateParticipants(ctx context.Context, meetingID string, participantIDs []string) (*Meeting, error) {
+	if s.store == nil || s.store.DB() == nil {
+		return nil, errors.New("meeting service: store is not configured")
+	}
+
+	pids := make([]string, 0, len(participantIDs))
+	for _, id := range participantIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			pids = append(pids, trimmed)
+		}
+	}
+	pidsJSON, err := json.Marshal(pids)
+	if err != nil {
+		return nil, fmt.Errorf("marshal participant_ids: %w", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := s.store.DB().ExecContext(ctx, `
+		UPDATE meetings
+		SET participant_ids_json = ?, updated_at = ?
+		WHERE id = ?
+	`, string(pidsJSON), now, meetingID)
+	if err != nil {
+		return nil, fmt.Errorf("update meeting participants %q: %w", meetingID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("meeting %q: %w", meetingID, db.ErrNotFound)
+	}
+	return s.Get(ctx, meetingID)
+}
+
 // RunRound appends userPrompt (if non-empty) and invokes each participating agent
 // in order with its personality and the current room transcript.
 // Lines starting with "DECISION:" or "- [decision]" are extracted into Decisions.
 func (s *MeetingService) RunRound(ctx context.Context, meetingID, userPrompt string) (*Meeting, error) {
+	return s.RunRoundStream(ctx, meetingID, userPrompt, nil)
+}
+
+// RunRoundStream runs a meeting round, emitting agent_start, delta, agent_done, and done events.
+func (s *MeetingService) RunRoundStream(ctx context.Context, meetingID, userPrompt string, onEvent func(ChatEvent)) (*Meeting, error) {
+	emit := func(typ string, data map[string]any) {
+		if onEvent != nil {
+			onEvent(ChatEvent{Type: typ, Data: data})
+		}
+	}
+	fail := func(err error) (*Meeting, error) {
+		emit("error", map[string]any{"error": err.Error()})
+		return nil, err
+	}
+
 	if s.store == nil || s.store.DB() == nil {
-		return nil, errors.New("meeting service: store is not configured")
+		return fail(errors.New("meeting service: store is not configured"))
 	}
 	if s.router == nil {
-		return nil, errors.New("meeting service: llm router is not configured")
+		return fail(errors.New("meeting service: llm router is not configured"))
 	}
 
 	m, err := s.Get(ctx, meetingID)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 
 	if trimmed := strings.TrimSpace(userPrompt); trimmed != "" {
@@ -247,22 +298,29 @@ func (s *MeetingService) RunRound(ctx context.Context, meetingID, userPrompt str
 	for _, agentID := range m.ParticipantIDs {
 		ag, err := s.store.GetAgent(ctx, agentID)
 		if err != nil {
-			return nil, fmt.Errorf("get participant agent %q: %w", agentID, err)
+			return fail(fmt.Errorf("get participant agent %q: %w", agentID, err))
 		}
 
 		prov, err := s.router.Get(ag.Provider)
 		if err != nil {
-			return nil, fmt.Errorf("get provider %q for agent %q: %w", ag.Provider, ag.ID, err)
+			return fail(fmt.Errorf("get provider %q for agent %q: %w", ag.Provider, ag.ID, err))
 		}
 
 		query := strings.TrimSpace(m.Topic + " " + userPrompt)
 		sysPrompt, _, err := BuildSystemPrompt(ctx, s.store, s.mem, ag, m.ProjectID, "", prov.IsLocal(), query)
 		if err != nil {
-			return nil, fmt.Errorf("build system prompt for agent %q: %w", ag.ID, err)
+			return fail(fmt.Errorf("build system prompt for agent %q: %w", ag.ID, err))
 		}
 
 		sysPrompt += buildMeetingPromptSuffix(m, ag)
 		transcript := formatMeetingTranscript(m, ag)
+
+		emit("agent_start", map[string]any{
+			"agent_id":   ag.ID,
+			"agent_name": ag.Name,
+			"provider":   ag.Provider,
+			"model":      ag.Model,
+		})
 
 		start := time.Now()
 		resp, err := prov.StreamChat(ctx, llm.ChatRequest{
@@ -276,36 +334,56 @@ func (s *MeetingService) RunRound(ctx context.Context, meetingID, userPrompt str
 			},
 			Temperature: ag.Temperature,
 			MaxTokens:   ag.MaxTokens,
-		}, nil)
+		}, func(se llm.StreamEvent) {
+			if se.Type == llm.EventDelta && se.Delta != "" {
+				emit("delta", map[string]any{
+					"agent_id":   ag.ID,
+					"agent_name": ag.Name,
+					"delta":      se.Delta,
+				})
+			}
+		})
 		durMs := time.Since(start).Milliseconds()
 		if err != nil {
-			return nil, fmt.Errorf("agent %q stream chat: %w", ag.ID, err)
+			return fail(fmt.Errorf("agent %q stream chat: %w", ag.ID, err))
 		}
 		_ = (&Engine{store: s.store}).RecordUsage(ctx, "", "", ag.ID, ag.Provider, ag.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, durMs)
 
 		content := strings.TrimSpace(resp.Content)
-		m.Messages = append(m.Messages, MeetingMessage{
+		msg := MeetingMessage{
 			ID:          uuid.NewString(),
 			SpeakerType: "agent",
 			AgentID:     ag.ID,
 			AgentName:   ag.Name,
 			Content:     content,
 			CreatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
-		})
+		}
+		m.Messages = append(m.Messages, msg)
 
+		var newDecisions []MeetingDecision
 		for _, decText := range extractDecisions(content) {
-			m.Decisions = append(m.Decisions, MeetingDecision{
+			dec := MeetingDecision{
 				ID:     uuid.NewString(),
 				Text:   decText,
 				Status: "open",
-			})
+			}
+			m.Decisions = append(m.Decisions, dec)
+			newDecisions = append(newDecisions, dec)
 		}
+
+		emit("agent_done", map[string]any{
+			"agent_id":   ag.ID,
+			"agent_name": ag.Name,
+			"message":    msg,
+			"decisions":  newDecisions,
+		})
 	}
 
 	m.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	if err := s.saveMeetingState(ctx, m); err != nil {
-		return nil, err
+		return fail(err)
 	}
+	emit("done", map[string]any{"meeting": m})
 	return m, nil
 }
 

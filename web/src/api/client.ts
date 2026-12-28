@@ -3,6 +3,7 @@ import type {
   AgentHandoff,
   AgentSkill,
   AgentToolGrant,
+  AttachedFile,
   AuditEntry,
   ChatMessage,
   ChatSession,
@@ -360,7 +361,13 @@ export const api = {
   getSession: (id: string) => apiFetch<ChatSession>(`/api/sessions/${id}`),
   updateSession: (
     id: string,
-    data: { title?: string; agent_id?: string; project_id?: string | null },
+    data: {
+      title?: string;
+      agent_id?: string;
+      project_id?: string | null;
+      pinned?: boolean;
+      archived?: boolean;
+    },
   ) =>
     apiFetch<ChatSession>(`/api/sessions/${id}`, {
       method: 'PUT',
@@ -370,24 +377,40 @@ export const api = {
     apiFetch<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   getSessionMessages: (id: string) =>
     apiFetch<ChatMessage[]>(`/api/sessions/${id}/messages`),
+  deleteSessionMessage: (
+    sessionId: string,
+    msgId: string,
+    truncateAfter?: boolean,
+  ) =>
+    apiFetch<void>(
+      `/api/sessions/${sessionId}/messages/${msgId}${truncateAfter ? '?truncate_after=1' : ''}`,
+      { method: 'DELETE' },
+    ),
   chatStream: (
     sessionId: string,
-    data: { content: string; images?: string[] },
+    data: {
+      content: string;
+      images?: string[];
+      files?: AttachedFile[];
+      model_override?: string;
+    },
     onEvent: (ev: SSEEvent<Record<string, unknown>>) => void,
     signal?: AbortSignal,
-  ) =>
-    streamSSE<Record<string, unknown>>(
+  ) => {
+    const body: Record<string, unknown> = { content: data.content };
+    if (data.images && data.images.length > 0) body.images = data.images;
+    if (data.files && data.files.length > 0) body.files = data.files;
+    if (data.model_override) body.model_override = data.model_override;
+    return streamSSE<Record<string, unknown>>(
       `/api/sessions/${sessionId}/chat`,
       {
         method: 'POST',
-        body:
-          data.images && data.images.length > 0
-            ? { content: data.content, images: data.images }
-            : { content: data.content },
+        body,
         signal,
       },
       onEvent,
-    ),
+    );
+  },
   btwSession: (sessionId: string, question: string) =>
     apiFetch<{ answer: string }>(`/api/sessions/${sessionId}/btw`, {
       method: 'POST',
@@ -593,6 +616,26 @@ export const api = {
     apiFetch<Meeting>(`/api/meetings/${id}/round`, {
       method: 'POST',
       body: JSON.stringify({ prompt }),
+    }),
+  streamMeetingRound: (
+    id: string,
+    prompt: string,
+    onEvent: (ev: SSEEvent<Record<string, unknown>>) => void,
+    signal?: AbortSignal,
+  ) =>
+    streamSSE<Record<string, unknown>>(
+      `/api/meetings/${id}/round`,
+      {
+        method: 'POST',
+        body: { prompt },
+        signal,
+      },
+      onEvent,
+    ),
+  updateMeetingParticipants: (id: string, participantIds: string[]) =>
+    apiFetch<Meeting>(`/api/meetings/${id}/participants`, {
+      method: 'PUT',
+      body: JSON.stringify({ participant_ids: participantIds }),
     }),
   promoteMeetingDecision: (
     id: string,

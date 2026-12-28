@@ -14,7 +14,23 @@ import (
 	"github.com/ericcao/kestrel/internal/tools"
 )
 
-const maxToolIterations = 15
+const (
+	maxToolIterations  = 15
+	maxAttachedFileLen = 64 * 1024
+)
+
+// AttachedFile represents a text file attached to a chat turn.
+type AttachedFile struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+// ChatTurnOptions configures optional inputs and per-turn overrides for a chat turn.
+type ChatTurnOptions struct {
+	Images        []string
+	Files         []AttachedFile
+	ModelOverride string
+}
 
 // Engine coordinates chat turns, durable task runs, memory recall, and tool execution.
 type Engine struct {
@@ -45,12 +61,18 @@ func (e *Engine) Broker() *RunEventBroker {
 // looping up to 15 tool iterations. If a tool requires approval, it emits an
 // "approval_required" event and stops cleanly without failing.
 func (e *Engine) RunChatTurn(ctx context.Context, sessionID, userContent string, onEvent func(ChatEvent)) error {
-	return e.RunChatTurnWithImages(ctx, sessionID, userContent, nil, onEvent)
+	return e.RunChatTurnWithOptions(ctx, sessionID, userContent, ChatTurnOptions{}, onEvent)
 }
 
 // RunChatTurnWithImages processes a user message (with optional base64/data-URI images)
 // in a chat session, streaming LLM deltas and looping up to 15 tool iterations.
 func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userContent string, images []string, onEvent func(ChatEvent)) error {
+	return e.RunChatTurnWithOptions(ctx, sessionID, userContent, ChatTurnOptions{Images: images}, onEvent)
+}
+
+// RunChatTurnWithOptions processes a user message with optional images, attached files,
+// model override, and @AgentName prefix routing.
+func (e *Engine) RunChatTurnWithOptions(ctx context.Context, sessionID, userContent string, opts ChatTurnOptions, onEvent func(ChatEvent)) error {
 	emit := func(typ string, data map[string]any) {
 		if onEvent != nil {
 			onEvent(ChatEvent{Type: typ, Data: data})
@@ -69,9 +91,12 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		return fail(fmt.Sprintf("get session %q", sessionID), err)
 	}
 
-	ag, err := e.store.GetAgent(ctx, sess.AgentID)
+	ag, err := e.resolveTurnAgent(ctx, sess.AgentID, userContent)
 	if err != nil {
 		return fail(fmt.Sprintf("get agent %q", sess.AgentID), err)
+	}
+	if trimmedModel := strings.TrimSpace(opts.ModelOverride); trimmedModel != "" {
+		ag.Model = trimmedModel
 	}
 
 	var projectRoot string
@@ -85,12 +110,26 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		}
 	}
 
+	metaMap := make(map[string]any)
+	if len(opts.Images) > 0 {
+		metaMap["image_count"] = len(opts.Images)
+		metaMap["images"] = opts.Images
+	}
+	if len(opts.Files) > 0 {
+		fileNames := make([]string, 0, len(opts.Files))
+		for _, f := range opts.Files {
+			name := strings.TrimSpace(f.Name)
+			if name == "" {
+				name = "attachment"
+			}
+			fileNames = append(fileNames, name)
+		}
+		metaMap["file_count"] = len(opts.Files)
+		metaMap["file_names"] = fileNames
+	}
 	metaJSON := "{}"
-	if len(images) > 0 {
-		if b, mErr := json.Marshal(map[string]any{
-			"image_count": len(images),
-			"images":      images,
-		}); mErr == nil {
+	if len(metaMap) > 0 {
+		if b, mErr := json.Marshal(metaMap); mErr == nil {
 			metaJSON = string(b)
 		}
 	}
@@ -132,8 +171,13 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 	})
 
 	messages := dbMessagesToLLM(history)
-	if len(images) > 0 && len(messages) > 0 && messages[len(messages)-1].Role == llm.RoleUser {
-		messages[len(messages)-1].Images = images
+	if len(messages) > 0 && messages[len(messages)-1].Role == llm.RoleUser {
+		if len(opts.Images) > 0 {
+			messages[len(messages)-1].Images = opts.Images
+		}
+		if fileSuffix := formatAttachedFiles(opts.Files); fileSuffix != "" {
+			messages[len(messages)-1].Content += fileSuffix
+		}
 	}
 
 	var allTools []llm.ToolDef
@@ -170,6 +214,7 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 			toolDefs, _ = tools.BuildOnDemandTools(allTools, loadedTools)
 		}
 
+		var fullContent strings.Builder
 		resp, err := prov.StreamChat(ctx, llm.ChatRequest{
 			Model:        ag.Model,
 			SystemPrompt: sysPrompt,
@@ -180,6 +225,7 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 			ProjectRoot:  projectRoot,
 		}, func(se llm.StreamEvent) {
 			if se.Type == llm.EventDelta && se.Delta != "" {
+				fullContent.WriteString(se.Delta)
 				if !gotFirstDelta {
 					gotFirstDelta = true
 					ttftMs = time.Since(turnStart).Milliseconds()
@@ -189,10 +235,19 @@ func (e *Engine) RunChatTurnWithImages(ctx context.Context, sessionID, userConte
 		})
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				e.savePartialAssistantMessage(sessionID, fullContent.String())
 				return nil
 			}
 			emit("error", map[string]any{"error": err.Error()})
 			return fmt.Errorf("stream chat: %w", err)
+		}
+		if ctx.Err() != nil {
+			partial := fullContent.String()
+			if partial == "" {
+				partial = resp.Content
+			}
+			e.savePartialAssistantMessage(sessionID, partial)
+			return nil
 		}
 		totalPromptTokens += resp.Usage.PromptTokens
 		totalCompletionTokens += resp.Usage.CompletionTokens
@@ -468,4 +523,68 @@ func toolLoadDef() llm.ToolDef {
 			},
 		},
 	}
+}
+
+func (e *Engine) resolveTurnAgent(ctx context.Context, defaultAgentID, userContent string) (*db.Agent, error) {
+	if strings.HasPrefix(userContent, "@") {
+		if spaceIdx := strings.IndexByte(userContent, ' '); spaceIdx > 1 {
+			target := userContent[1:spaceIdx]
+			if agents, err := e.store.ListAgents(ctx); err == nil {
+				for i := range agents {
+					if agents[i].Name == target {
+						ag := agents[i]
+						return &ag, nil
+					}
+				}
+				for i := range agents {
+					if strings.EqualFold(agents[i].Name, target) {
+						ag := agents[i]
+						return &ag, nil
+					}
+				}
+			}
+		}
+	}
+	return e.store.GetAgent(ctx, defaultAgentID)
+}
+
+func formatAttachedFiles(files []AttachedFile) string {
+	if len(files) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range files {
+		name := strings.ReplaceAll(strings.TrimSpace(f.Name), `"`, `'`)
+		if name == "" {
+			name = "attachment"
+		}
+		content := f.Content
+		if len(content) > maxAttachedFileLen {
+			content = content[:maxAttachedFileLen]
+		}
+		redacted, _ := memory.RedactSecrets(content)
+		b.WriteString("\n<attached-file name=\"")
+		b.WriteString(name)
+		b.WriteString("\">\n")
+		b.WriteString(redacted)
+		if !strings.HasSuffix(redacted, "\n") {
+			b.WriteByte('\n')
+		}
+		b.WriteString("</attached-file>")
+	}
+	return b.String()
+}
+
+func (e *Engine) savePartialAssistantMessage(sessionID, partial string) {
+	if partial == "" {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = e.store.AddMessage(saveCtx, &db.ChatMessage{
+		SessionID:     sessionID,
+		Role:          string(llm.RoleAssistant),
+		Content:       partial,
+		ToolCallsJSON: "[]",
+	})
 }

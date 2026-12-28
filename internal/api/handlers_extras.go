@@ -283,6 +283,27 @@ func (s *Server) handleDeleteMeeting(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleUpdateMeetingParticipants(w http.ResponseWriter, r *http.Request) {
+	if s.meetings == nil {
+		writeError(w, http.StatusServiceUnavailable, "meeting service is not configured")
+		return
+	}
+	id := r.PathValue("id")
+	var req struct {
+		ParticipantIDs []string `json:"participant_ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	m, err := s.meetings.UpdateParticipants(r.Context(), id, req.ParticipantIDs)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
 func (s *Server) handleRunMeetingRound(w http.ResponseWriter, r *http.Request) {
 	if s.meetings == nil {
 		writeError(w, http.StatusServiceUnavailable, "meeting service is not configured")
@@ -292,10 +313,25 @@ func (s *Server) handleRunMeetingRound(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Prompt string `json:"prompt"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+	}
+
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		flusher := prepareSSE(w)
+		_, _ = s.meetings.RunRoundStream(r.Context(), id, req.Prompt, func(ev agent.ChatEvent) {
+			data := ev.Data
+			if data == nil {
+				data = map[string]any{}
+			}
+			writeSSE(w, flusher, ev.Type, data)
+		})
 		return
 	}
+
 	m, err := s.meetings.RunRound(r.Context(), id, req.Prompt)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {

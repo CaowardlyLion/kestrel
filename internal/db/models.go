@@ -63,6 +63,8 @@ type ChatSession struct {
 	Title     string `json:"title"`
 	AgentID   string `json:"agent_id"`
 	ProjectID string `json:"project_id,omitempty"`
+	Pinned    bool   `json:"pinned"`
+	Archived  bool   `json:"archived"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }

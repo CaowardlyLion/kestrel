@@ -418,32 +418,66 @@ func (s *Store) CreateSession(ctx context.Context, cs *ChatSession) error {
 	cs.UpdatedAt = now
 
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO chat_sessions (id, title, agent_id, project_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, cs.ID, cs.Title, cs.AgentID, nullIfEmpty(cs.ProjectID), cs.CreatedAt, cs.UpdatedAt)
+		INSERT INTO chat_sessions (id, title, agent_id, project_id, pinned, archived, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, cs.ID, cs.Title, cs.AgentID, nullIfEmpty(cs.ProjectID), boolToInt(cs.Pinned), boolToInt(cs.Archived), cs.CreatedAt, cs.UpdatedAt)
 	return err
 }
 
 func (s *Store) GetSession(ctx context.Context, id string) (*ChatSession, error) {
 	var cs ChatSession
 	var projID sql.NullString
+	var pinnedInt, archivedInt int
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, title, agent_id, project_id, created_at, updated_at
+		SELECT id, title, agent_id, project_id, pinned, archived, created_at, updated_at
 		FROM chat_sessions WHERE id = ?
-	`, id).Scan(&cs.ID, &cs.Title, &cs.AgentID, &projID, &cs.CreatedAt, &cs.UpdatedAt)
+	`, id).Scan(&cs.ID, &cs.Title, &cs.AgentID, &projID, &pinnedInt, &archivedInt, &cs.CreatedAt, &cs.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 	cs.ProjectID = projID.String
+	cs.Pinned = pinnedInt != 0
+	cs.Archived = archivedInt != 0
 	return &cs, nil
 }
 
 func (s *Store) UpdateSession(ctx context.Context, id, title, agentID, projectID string) (*ChatSession, error) {
+	return s.UpdateSessionMeta(ctx, id, &title, &agentID, &projectID, nil, nil)
+}
+
+// UpdateSessionMeta updates optional metadata fields on a chat session.
+func (s *Store) UpdateSessionMeta(ctx context.Context, id string, title, agentID, projectID *string, pinned, archived *bool) (*ChatSession, error) {
+	existing, err := s.GetSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	nextTitle := existing.Title
+	if title != nil {
+		nextTitle = *title
+	}
+	nextAgentID := existing.AgentID
+	if agentID != nil {
+		nextAgentID = *agentID
+	}
+	nextProjectID := existing.ProjectID
+	if projectID != nil {
+		nextProjectID = *projectID
+	}
+	nextPinned := existing.Pinned
+	if pinned != nil {
+		nextPinned = *pinned
+	}
+	nextArchived := existing.Archived
+	if archived != nil {
+		nextArchived = *archived
+	}
+
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE chat_sessions
-		SET title = ?, agent_id = ?, project_id = ?, updated_at = ?
+		SET title = ?, agent_id = ?, project_id = ?, pinned = ?, archived = ?, updated_at = ?
 		WHERE id = ?
-	`, title, agentID, nullIfEmpty(projectID), nowRFC3339(), id)
+	`, nextTitle, nextAgentID, nullIfEmpty(nextProjectID), boolToInt(nextPinned), boolToInt(nextArchived), nowRFC3339(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -454,13 +488,13 @@ func (s *Store) UpdateSession(ctx context.Context, id, title, agentID, projectID
 }
 
 func (s *Store) ListSessions(ctx context.Context, projectID string) ([]ChatSession, error) {
-	query := `SELECT id, title, agent_id, project_id, created_at, updated_at FROM chat_sessions`
+	query := `SELECT id, title, agent_id, project_id, pinned, archived, created_at, updated_at FROM chat_sessions`
 	var args []any
 	if projectID != "" {
 		query += ` WHERE project_id = ?`
 		args = append(args, projectID)
 	}
-	query += ` ORDER BY updated_at DESC`
+	query += ` ORDER BY pinned DESC, updated_at DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -472,10 +506,13 @@ func (s *Store) ListSessions(ctx context.Context, projectID string) ([]ChatSessi
 	for rows.Next() {
 		var cs ChatSession
 		var projID sql.NullString
-		if err := rows.Scan(&cs.ID, &cs.Title, &cs.AgentID, &projID, &cs.CreatedAt, &cs.UpdatedAt); err != nil {
+		var pinnedInt, archivedInt int
+		if err := rows.Scan(&cs.ID, &cs.Title, &cs.AgentID, &projID, &pinnedInt, &archivedInt, &cs.CreatedAt, &cs.UpdatedAt); err != nil {
 			return nil, err
 		}
 		cs.ProjectID = projID.String
+		cs.Pinned = pinnedInt != 0
+		cs.Archived = archivedInt != 0
 		out = append(out, cs)
 	}
 	return out, rows.Err()
@@ -541,6 +578,50 @@ func (s *Store) ListMessages(ctx context.Context, sessionID string) ([]ChatMessa
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// DeleteMessage deletes a single message from a chat session.
+func (s *Store) DeleteMessage(ctx context.Context, sessionID, messageID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_messages WHERE id = ? AND session_id = ?`, messageID, sessionID)
+	if err != nil {
+		return err
+	}
+	return checkRowsAffected(res)
+}
+
+// DeleteMessagesFrom deletes messages in a session starting from target messageID
+// (inclusive if inclusive is true, or strictly after it if false), ordered by (created_at, rowid).
+func (s *Store) DeleteMessagesFrom(ctx context.Context, sessionID, messageID string, inclusive bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var targetRowID int64
+	var targetCreatedAt string
+	err = tx.QueryRowContext(ctx, `
+		SELECT rowid, created_at
+		FROM chat_messages
+		WHERE id = ? AND session_id = ?
+	`, messageID, sessionID).Scan(&targetRowID, &targetCreatedAt)
+	if err != nil {
+		return err
+	}
+
+	op := ">"
+	if inclusive {
+		op = ">="
+	}
+	query := fmt.Sprintf(`
+		DELETE FROM chat_messages
+		WHERE session_id = ?
+		  AND (created_at > ? OR (created_at = ? AND rowid %s ?))
+	`, op)
+	if _, err := tx.ExecContext(ctx, query, sessionID, targetCreatedAt, targetCreatedAt, targetRowID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- Tasks ---

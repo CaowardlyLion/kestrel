@@ -238,6 +238,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/sessions/{id}", s.handleUpdateSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.handleDeleteSession)
 	mux.HandleFunc("GET /api/sessions/{id}/messages", s.handleListSessionMessages)
+	mux.HandleFunc("DELETE /api/sessions/{id}/messages/{msgId}", s.handleDeleteSessionMessage)
 	mux.HandleFunc("POST /api/sessions/{id}/chat", s.handleChatSSE)
 
 	// Tasks, Runs & Approvals
@@ -282,6 +283,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/meetings", s.handleCreateMeeting)
 	mux.HandleFunc("GET /api/meetings/{id}", s.handleGetMeeting)
 	mux.HandleFunc("DELETE /api/meetings/{id}", s.handleDeleteMeeting)
+	mux.HandleFunc("PUT /api/meetings/{id}/participants", s.handleUpdateMeetingParticipants)
 	mux.HandleFunc("POST /api/meetings/{id}/round", s.handleRunMeetingRound)
 	mux.HandleFunc("POST /api/meetings/{id}/decisions/{decisionId}/promote", s.handlePromoteMeetingDecision)
 

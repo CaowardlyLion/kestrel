@@ -112,11 +112,18 @@ export interface SessionCapability {
   created_at: string;
 }
 
+export interface AttachedFile {
+  name: string;
+  content: string;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
   agent_id: string;
   project_id?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -136,6 +143,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
   images?: string[];
+  files?: AttachedFile[];
   tool_calls_json?: string;
   tool_calls?: ToolCallItem[];
   tool_call_id?: string;

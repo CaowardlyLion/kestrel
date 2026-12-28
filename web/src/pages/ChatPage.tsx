@@ -4,16 +4,23 @@ import {
   Trash2,
   ArrowUp,
   Square,
-  ImagePlus,
+  Paperclip,
+  FileText,
   PanelRightOpen,
   PanelRightClose,
   Wrench,
   ChevronRight,
+  ChevronDown,
   ShieldAlert,
   Check,
   X,
   Loader2,
   Pin,
+  Archive,
+  ArchiveRestore,
+  Pencil,
+  Copy,
+  RotateCcw,
   ArrowRightLeft,
   Brain,
   GitBranch,
@@ -25,6 +32,7 @@ import {
 import { api } from '../api/client';
 import type {
   AgentHandoff,
+  AttachedFile,
   ChatMessage,
   ChatSession,
   Memory,
@@ -33,6 +41,7 @@ import type {
 } from '../api/types';
 import { useAppStore } from '../stores/appStore';
 import { MarkdownView } from '../components/MarkdownView';
+import { TARGET_MESSAGE_STORAGE_KEY } from '../components/CommandPalette';
 
 interface InlineApproval {
   id: string;
@@ -104,6 +113,8 @@ const SLASH_COMMANDS: SlashCommandDef[] = [
 
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_FILES = 6;
+const MAX_FILE_BYTES = 1024 * 1024;
 
 export const ChatPage: React.FC = () => {
   const agents = useAppStore((s) => s.agents);
@@ -117,13 +128,27 @@ export const ChatPage: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [providerModels, setProviderModels] = useState<Record<string, string[]>>({});
+  const [modelOverride, setModelOverride] = useState<string>('');
+
+  const [sessionFilter, setSessionFilter] = useState('');
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null);
+  const [archivedExpanded, setArchivedExpanded] = useState(false);
 
   const [input, setInput] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [liveState, setLiveState] = useState<LiveAssistantState | null>(null);
   const [replyMeta, setReplyMeta] = useState<ReplyMeta | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
   const [btwLoading, setBtwLoading] = useState(false);
   const [btwResult, setBtwResult] = useState<{
@@ -152,9 +177,11 @@ export const ChatPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const skipAutoScrollRef = useRef(false);
 
   useEffect(() => {
     loadSessions();
+    loadProviderModels();
   }, []);
 
   useEffect(() => {
@@ -192,8 +219,41 @@ export const ChatPage: React.FC = () => {
   }, [drawerOpen, activeSessionId, selectedProjectId]);
 
   useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, liveState]);
+
+  useEffect(() => {
+    if (!activeSessionId || messages.length === 0) return;
+    let targetId: string | null = null;
+    try {
+      targetId = sessionStorage.getItem(TARGET_MESSAGE_STORAGE_KEY);
+    } catch {
+      targetId = null;
+    }
+    if (!targetId) return;
+    const found = messages.some((m) => m.id === targetId);
+    if (!found) return;
+    try {
+      sessionStorage.removeItem(TARGET_MESSAGE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    skipAutoScrollRef.current = true;
+    setHighlightedMessageId(targetId);
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`msg-${targetId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    const timer = setTimeout(() => {
+      setHighlightedMessageId((curr) => (curr === targetId ? null : curr));
+    }, 2600);
+    return () => clearTimeout(timer);
+  }, [activeSessionId, messages]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -215,6 +275,29 @@ export const ChatPage: React.FC = () => {
     setSlashIndex(0);
     setSlashDismissed(false);
   }, [input]);
+
+  const loadProviderModels = async () => {
+    try {
+      const res = await api.listProviderModels();
+      const map: Record<string, string[]> = {};
+      if (res?.providers) {
+        for (const [k, v] of Object.entries(res.providers)) {
+          map[k] = Array.isArray(v)
+            ? v.map((item) => (typeof item === 'string' ? item : item.id))
+            : [];
+        }
+      }
+      if (Array.isArray(res?.models)) {
+        for (const m of res.models) {
+          if (!map[m.provider]) map[m.provider] = [];
+          if (!map[m.provider].includes(m.id)) map[m.provider].push(m.id);
+        }
+      }
+      setProviderModels(map);
+    } catch {
+      // ignore
+    }
+  };
 
   const loadSessions = async () => {
     try {
@@ -293,9 +376,9 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  const handleDeleteSession = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteSession = async (id: string) => {
     setErrorMsg(null);
+    setConfirmDeleteSessionId(null);
     try {
       await api.deleteSession(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -309,8 +392,73 @@ export const ChatPage: React.FC = () => {
     }
   };
 
+  const handleRenameSession = async (id: string) => {
+    const trimmed = editingTitle.trim();
+    setEditingSessionId(null);
+    if (!trimmed) return;
+    const current = sessions.find((s) => s.id === id);
+    if (current && current.title === trimmed) return;
+    try {
+      const updated = await api.updateSession(id, { title: trimmed });
+      setSessions((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, ...updated, title: trimmed } : s)),
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to rename session',
+      );
+    }
+  };
+
+  const handleTogglePin = async (s: ChatSession, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextPinned = !s.pinned;
+    setSessions((prev) =>
+      prev.map((item) => (item.id === s.id ? { ...item, pinned: nextPinned } : item)),
+    );
+    try {
+      const updated = await api.updateSession(s.id, { pinned: nextPinned });
+      setSessions((prev) =>
+        prev.map((item) => (item.id === s.id ? { ...item, ...updated } : item)),
+      );
+    } catch (err) {
+      setSessions((prev) =>
+        prev.map((item) => (item.id === s.id ? { ...item, pinned: s.pinned } : item)),
+      );
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to update pin state',
+      );
+    }
+  };
+
+  const handleToggleArchive = async (s: ChatSession, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextArchived = !s.archived;
+    setSessions((prev) =>
+      prev.map((item) =>
+        item.id === s.id ? { ...item, archived: nextArchived } : item,
+      ),
+    );
+    try {
+      const updated = await api.updateSession(s.id, { archived: nextArchived });
+      setSessions((prev) =>
+        prev.map((item) => (item.id === s.id ? { ...item, ...updated } : item)),
+      );
+    } catch (err) {
+      setSessions((prev) =>
+        prev.map((item) =>
+          item.id === s.id ? { ...item, archived: s.archived } : item,
+        ),
+      );
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to update archive state',
+      );
+    }
+  };
+
   const handleAgentChange = async (agentId: string) => {
     setSelectedAgentId(agentId);
+    setModelOverride('');
     if (!activeSessionId) return;
     setErrorMsg(null);
     try {
@@ -347,42 +495,66 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  const readImageFiles = (files: FileList | File[]) => {
-    const imageFiles = Array.from(files).filter((f) =>
-      f.type.startsWith('image/'),
-    );
-    if (imageFiles.length === 0) return;
+  const readAttachedFiles = (files: FileList | File[]) => {
+    const allFiles = Array.from(files);
+    const imageFiles = allFiles.filter((f) => f.type.startsWith('image/'));
+    const textFiles = allFiles.filter((f) => !f.type.startsWith('image/'));
 
-    const remaining = MAX_IMAGES - attachedImages.length;
-    if (remaining <= 0) {
-      setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
-      return;
-    }
-
-    if (imageFiles.length > remaining) {
-      setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
-    }
-
-    for (const file of imageFiles.slice(0, remaining)) {
-      if (file.size > MAX_IMAGE_BYTES) {
-        setErrorMsg('Each image must be 5 MB or smaller.');
-        continue;
+    if (imageFiles.length > 0) {
+      const remaining = MAX_IMAGES - attachedImages.length;
+      if (remaining <= 0) {
+        setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
+      } else {
+        if (imageFiles.length > remaining) {
+          setErrorMsg(`Maximum ${MAX_IMAGES} images allowed per message.`);
+        }
+        for (const file of imageFiles.slice(0, remaining)) {
+          if (file.size > MAX_IMAGE_BYTES) {
+            setErrorMsg('Each image must be 5 MB or smaller.');
+            continue;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            if (!result) return;
+            setAttachedImages((prev) =>
+              prev.length < MAX_IMAGES ? [...prev, result] : prev,
+            );
+          };
+          reader.readAsDataURL(file);
+        }
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
-        if (!result) return;
-        setAttachedImages((prev) =>
-          prev.length < MAX_IMAGES ? [...prev, result] : prev,
-        );
-      };
-      reader.readAsDataURL(file);
+    }
+
+    if (textFiles.length > 0) {
+      const remaining = MAX_FILES - attachedFiles.length;
+      if (remaining <= 0) {
+        setErrorMsg(`Maximum ${MAX_FILES} files allowed per message.`);
+      } else {
+        if (textFiles.length > remaining) {
+          setErrorMsg(`Maximum ${MAX_FILES} files allowed per message.`);
+        }
+        for (const file of textFiles.slice(0, remaining)) {
+          if (file.size > MAX_FILE_BYTES) {
+            setErrorMsg(`${file.name} exceeds 1 MB limit.`);
+            continue;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const content = typeof reader.result === 'string' ? reader.result : '';
+            setAttachedFiles((prev) =>
+              prev.length < MAX_FILES ? [...prev, { name: file.name, content }] : prev,
+            );
+          };
+          reader.readAsText(file);
+        }
+      }
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      readImageFiles(e.target.files);
+      readAttachedFiles(e.target.files);
     }
     e.target.value = '';
   };
@@ -399,12 +571,38 @@ export const ChatPage: React.FC = () => {
     }
     if (files.length > 0) {
       e.preventDefault();
-      readImageFiles(files);
+      readAttachedFiles(files);
     }
   };
 
   const handleRemoveImage = (index: number) => {
     setAttachedImages((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleRemoveFile = (index: number) => {
+    setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      readAttachedFiles(e.dataTransfer.files);
+    }
   };
 
   const handleStop = () => {
@@ -583,53 +781,22 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  const handleSend = async () => {
-    const text = input.trim();
-    const imagesToSend = [...attachedImages];
-    if ((!text && imagesToSend.length === 0) || streaming) return;
-
-    if (text.startsWith('/') && imagesToSend.length === 0) {
-      const handled = await executeSlashCommand(text);
-      if (handled) return;
-    }
-
-    setErrorMsg(null);
-
-    let sessionId = activeSessionId;
-    if (!sessionId) {
-      const agentId = selectedAgentId || agents[0]?.id;
-      if (!agentId) {
-        setErrorMsg('No agent available. Create one in Agents.');
-        return;
-      }
-      try {
-        const created = await api.createSession({
-          title: (text || 'Image message').slice(0, 42),
-          agent_id: agentId,
-          project_id: selectedProjectId || null,
-        });
-        setSessions((prev) => [created, ...prev]);
-        setActiveSessionId(created.id);
-        sessionId = created.id;
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Failed to create session',
-        );
-        return;
-      }
-    }
-
+  const streamChatTurn = async (
+    sessionId: string,
+    text: string,
+    imagesToSend: string[],
+    filesToSend: AttachedFile[],
+  ) => {
     const optimisticUser: ChatMessage = {
       id: `local-${Date.now()}`,
       session_id: sessionId,
       role: 'user',
       content: text,
       images: imagesToSend.length > 0 ? imagesToSend : undefined,
+      files: filesToSend.length > 0 ? filesToSend : undefined,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticUser]);
-    setInput('');
-    setAttachedImages([]);
     setStreaming(true);
     setLiveState({ content: '', toolCalls: [], approvals: [] });
     setReplyMeta({ sessionId });
@@ -643,13 +810,15 @@ export const ChatPage: React.FC = () => {
         {
           content: text,
           images: imagesToSend.length > 0 ? imagesToSend : undefined,
+          files: filesToSend.length > 0 ? filesToSend : undefined,
+          model_override: modelOverride || undefined,
         },
         (ev) => {
           const d = ev.data ?? {};
           if (ev.event === 'meta') {
             setReplyMeta((prev) => ({
-              ...(prev ?? { sessionId: sessionId! }),
-              sessionId: sessionId!,
+              ...(prev ?? { sessionId }),
+              sessionId,
               recalledCount:
                 typeof d.recalled_count === 'number'
                   ? d.recalled_count
@@ -735,8 +904,8 @@ export const ChatPage: React.FC = () => {
                 ? (d.usage as Record<string, unknown>)
                 : undefined;
             setReplyMeta((prev) => ({
-              ...(prev ?? { sessionId: sessionId! }),
-              sessionId: sessionId!,
+              ...(prev ?? { sessionId }),
+              sessionId,
               memoryMs:
                 typeof timings?.memory_ms === 'number'
                   ? timings.memory_ms
@@ -767,9 +936,116 @@ export const ChatPage: React.FC = () => {
       setStreaming(false);
       setLiveState(null);
       abortRef.current = null;
-      if (sessionId) {
-        await loadMessages(sessionId);
+      await loadMessages(sessionId);
+    }
+  };
+
+  const handleSend = async () => {
+    const text = input.trim();
+    const imagesToSend = [...attachedImages];
+    const filesToSend = [...attachedFiles];
+    if ((!text && imagesToSend.length === 0 && filesToSend.length === 0) || streaming) {
+      return;
+    }
+
+    if (text.startsWith('/') && imagesToSend.length === 0 && filesToSend.length === 0) {
+      const handled = await executeSlashCommand(text);
+      if (handled) return;
+    }
+
+    setErrorMsg(null);
+
+    let sessionId = activeSessionId;
+    if (!sessionId) {
+      const agentId = selectedAgentId || agents[0]?.id;
+      if (!agentId) {
+        setErrorMsg('No agent available. Create one in Agents.');
+        return;
       }
+      try {
+        const created = await api.createSession({
+          title: (text || filesToSend[0]?.name || 'Attachment').slice(0, 42),
+          agent_id: agentId,
+          project_id: selectedProjectId || null,
+        });
+        setSessions((prev) => [created, ...prev]);
+        setActiveSessionId(created.id);
+        sessionId = created.id;
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Failed to create session',
+        );
+        return;
+      }
+    }
+
+    setInput('');
+    setAttachedImages([]);
+    setAttachedFiles([]);
+    await streamChatTurn(sessionId, text, imagesToSend, filesToSend);
+  };
+
+  const handleDeleteMessage = async (msgId: string) => {
+    if (!activeSessionId || streaming) return;
+    setErrorMsg(null);
+    try {
+      await api.deleteSessionMessage(activeSessionId, msgId, false);
+      setMessages((prev) => prev.filter((m) => m.id !== msgId));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete message');
+    }
+  };
+
+  const handleSaveEditMessage = async (msg: ChatMessage) => {
+    if (!activeSessionId || streaming) return;
+    const trimmed = editingMessageText.trim();
+    if (!trimmed) return;
+    setEditingMessageId(null);
+    setEditingMessageText('');
+    setErrorMsg(null);
+    const idx = messages.findIndex((m) => m.id === msg.id);
+    if (idx < 0) return;
+    try {
+      await api.deleteSessionMessage(activeSessionId, msg.id, true);
+      setMessages((prev) => prev.slice(0, idx));
+      await streamChatTurn(
+        activeSessionId,
+        trimmed,
+        Array.isArray(msg.images) ? msg.images : [],
+        [],
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to resend edited message');
+      await loadMessages(activeSessionId);
+    }
+  };
+
+  const handleRegenerate = async (assistantMsg: ChatMessage) => {
+    if (!activeSessionId || streaming) return;
+    const idx = messages.findIndex((m) => m.id === assistantMsg.id);
+    if (idx <= 0) return;
+    let userIdx = -1;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        userIdx = i;
+        break;
+      }
+    }
+    if (userIdx < 0) return;
+    const userMsg = messages[userIdx];
+    setErrorMsg(null);
+    try {
+      await api.deleteSessionMessage(activeSessionId, userMsg.id, true);
+      setMessages((prev) => prev.slice(0, userIdx));
+      await streamChatTurn(
+        activeSessionId,
+        userMsg.content,
+        Array.isArray(userMsg.images) ? userMsg.images : [],
+        [],
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to regenerate response');
+      await loadMessages(activeSessionId);
     }
   };
 
@@ -843,11 +1119,157 @@ export const ChatPage: React.FC = () => {
     }
   };
 
+  const selectedAgent = useMemo(
+    () => agents.find((a) => a.id === selectedAgentId),
+    [agents, selectedAgentId],
+  );
+
+  const { activeSessions, archivedSessions } = useMemo(() => {
+    const q = sessionFilter.trim().toLowerCase();
+    const filtered = q
+      ? sessions.filter((s) => (s.title || 'Untitled Chat').toLowerCase().includes(q))
+      : sessions;
+    const active = filtered
+      .filter((s) => !s.archived)
+      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+    const archived = filtered.filter((s) => Boolean(s.archived));
+    return { activeSessions: active, archivedSessions: archived };
+  }, [sessions, sessionFilter]);
+
+  const renderSessionRow = (s: ChatSession) => {
+    const active = s.id === activeSessionId;
+    const isEditing = editingSessionId === s.id;
+    const isConfirmingDelete = confirmDeleteSessionId === s.id;
+
+    return (
+      <div
+        key={s.id}
+        onClick={() => {
+          if (!isEditing && !isConfirmingDelete) setActiveSessionId(s.id);
+        }}
+        className={`group flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
+          active
+            ? 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-950 dark:text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+            : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-zinc-200'
+        }`}
+      >
+        {isEditing ? (
+          <input
+            autoFocus
+            value={editingTitle}
+            onChange={(e) => setEditingTitle(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onBlur={() => handleRenameSession(s.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleRenameSession(s.id);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setEditingSessionId(null);
+              }
+            }}
+            className="flex-1 min-w-0 bg-white/80 dark:bg-zinc-900/80 border border-black/15 dark:border-white/20 rounded-md px-1.5 py-0.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
+          />
+        ) : (
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            {s.pinned && (
+              <Pin className="w-3 h-3 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            )}
+            <span
+              className="truncate"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setEditingSessionId(s.id);
+                setEditingTitle(s.title || '');
+              }}
+            >
+              {s.title || 'Untitled Chat'}
+            </span>
+          </div>
+        )}
+
+        {isConfirmingDelete ? (
+          <div
+            className="flex items-center gap-0.5 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => handleDeleteSession(s.id)}
+              title="Confirm delete"
+              className="p-1 rounded-lg text-red-500 hover:bg-red-500/15 transition-colors cursor-pointer"
+            >
+              <Check className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteSessionId(null)}
+              title="Cancel"
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        ) : !isEditing ? (
+          <div
+            className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={(e) => handleTogglePin(s, e)}
+              title={s.pinned ? 'Unpin session' : 'Pin session'}
+              className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                s.pinned
+                  ? 'text-zinc-900 dark:text-white'
+                  : 'text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+            >
+              <Pin className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSessionId(s.id);
+                setEditingTitle(s.title || '');
+              }}
+              title="Rename session"
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleToggleArchive(s, e)}
+              title={s.archived ? 'Unarchive session' : 'Archive session'}
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+            >
+              {s.archived ? (
+                <ArchiveRestore className="w-3 h-3" />
+              ) : (
+                <Archive className="w-3 h-3" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteSessionId(s.id)}
+              title="Delete session"
+              className="p-1 rounded-lg text-zinc-400 hover:text-red-500 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className="h-full min-h-0 flex overflow-hidden bg-zinc-50/40 dark:bg-zinc-950">
       {/* Left Session Sidebar */}
       <aside className="w-60 shrink-0 min-h-0 flex flex-col border-r border-black/[0.06] dark:border-white/[0.07] bg-white/60 dark:bg-white/[0.02] backdrop-blur-xl">
-        <div className="p-3 shrink-0">
+        <div className="p-3 shrink-0 space-y-2">
           <button
             onClick={handleNewSession}
             className="w-full h-9 flex items-center justify-center gap-2 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-medium transition-all duration-150 active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] cursor-pointer"
@@ -855,37 +1277,62 @@ export const ChatPage: React.FC = () => {
             <Plus className="w-3.5 h-3.5" />
             New Chat
           </button>
+
+          <div className="relative flex items-center">
+            <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 pointer-events-none" />
+            <input
+              value={sessionFilter}
+              onChange={(e) => setSessionFilter(e.target.value)}
+              placeholder="Filter chats…"
+              className="w-full h-7.5 pl-7 pr-6 rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.03] text-xs text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-black/15 dark:focus:border-white/15"
+            />
+            {sessionFilter && (
+              <button
+                type="button"
+                onClick={() => setSessionFilter('')}
+                className="absolute right-1.5 p-0.5 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                title="Clear filter"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3 space-y-0.5">
-          {sessions.length === 0 ? (
+          {activeSessions.length === 0 && archivedSessions.length === 0 ? (
             <p className="text-xs text-zinc-500 px-2 py-6 text-center">
-              No sessions yet
+              {sessionFilter ? 'No matching sessions' : 'No sessions yet'}
             </p>
           ) : (
-            sessions.map((s) => {
-              const active = s.id === activeSessionId;
-              return (
-                <div
-                  key={s.id}
-                  onClick={() => setActiveSessionId(s.id)}
-                  className={`group flex items-center justify-between px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-all duration-150 ${
-                    active
-                      ? 'bg-black/[0.06] dark:bg-white/[0.08] text-zinc-950 dark:text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  <span className="truncate">{s.title || 'Untitled Chat'}</span>
+            <>
+              {activeSessions.map(renderSessionRow)}
+
+              {archivedSessions.length > 0 && (
+                <div className="pt-3 mt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
                   <button
-                    onClick={(e) => handleDeleteSession(s.id, e)}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:text-red-500 transition-all duration-150 cursor-pointer"
-                    title="Delete session"
+                    type="button"
+                    onClick={() => setArchivedExpanded((v) => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 transition-colors cursor-pointer"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <span className="flex items-center gap-1.5">
+                      <Archive className="w-3 h-3" />
+                      Archived ({archivedSessions.length})
+                    </span>
+                    {archivedExpanded ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3" />
+                    )}
                   </button>
+                  {archivedExpanded && (
+                    <div className="space-y-0.5 mt-1">
+                      {archivedSessions.map(renderSessionRow)}
+                    </div>
+                  )}
                 </div>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       </aside>
@@ -906,6 +1353,28 @@ export const ChatPage: React.FC = () => {
                   {a.name} ({a.provider}/{a.model})
                 </option>
               ))}
+            </select>
+
+            <select
+              value={modelOverride}
+              onChange={(e) => setModelOverride(e.target.value)}
+              title="Override model for this chat"
+              className="rounded-lg border border-black/[0.07] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-300 focus:outline-none transition-colors cursor-pointer max-w-[190px]"
+            >
+              <option value="">
+                Default ({selectedAgent?.model || 'agent model'})
+              </option>
+              {Object.entries(providerModels).map(([prov, models]) =>
+                models.length > 0 ? (
+                  <optgroup key={prov} label={prov}>
+                    {models.map((m) => (
+                      <option key={`${prov}/${m}`} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null,
+              )}
             </select>
 
             <select
@@ -974,18 +1443,46 @@ export const ChatPage: React.FC = () => {
               </div>
             )}
 
-            {messages.map((m) => (
-              <MessageRow
-                key={m.id}
-                message={m}
-                onFork={
-                  activeSessionId && !m.id.startsWith('local-')
-                    ? () => handleForkFromMessage(m.id)
-                    : undefined
-                }
-                forking={forkingId === m.id}
-              />
-            ))}
+            {messages.map((m, idx) => {
+              const canMutate = Boolean(
+                activeSessionId && !streaming && !m.id.startsWith('local-'),
+              );
+              const hasPrecedingUser =
+                m.role === 'assistant' &&
+                messages.slice(0, idx).some((prev) => prev.role === 'user');
+              return (
+                <MessageRow
+                  key={m.id}
+                  message={m}
+                  highlighted={highlightedMessageId === m.id}
+                  canMutate={canMutate}
+                  isEditing={editingMessageId === m.id}
+                  editText={editingMessageText}
+                  onEditTextChange={setEditingMessageText}
+                  onStartEdit={() => {
+                    setEditingMessageId(m.id);
+                    setEditingMessageText(m.content);
+                  }}
+                  onCancelEdit={() => {
+                    setEditingMessageId(null);
+                    setEditingMessageText('');
+                  }}
+                  onSaveEdit={() => handleSaveEditMessage(m)}
+                  onRegenerate={
+                    canMutate && hasPrecedingUser
+                      ? () => handleRegenerate(m)
+                      : undefined
+                  }
+                  onFork={
+                    canMutate ? () => handleForkFromMessage(m.id) : undefined
+                  }
+                  onDelete={
+                    canMutate ? () => handleDeleteMessage(m.id) : undefined
+                  }
+                  forking={forkingId === m.id}
+                />
+              );
+            })}
 
             {!streaming &&
               replyMeta &&
@@ -1247,12 +1744,21 @@ export const ChatPage: React.FC = () => {
             )}
 
             {/* Unified Floating Glass Composer */}
-            <div className="rounded-2xl backdrop-blur-2xl bg-white/75 dark:bg-white/[0.06] border border-black/10 dark:border-white/[0.1] shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.12)] px-4 pt-3.5 pb-2.5 transition-all duration-150 focus-within:border-black/20 dark:focus-within:border-white/20">
-              {attachedImages.length > 0 && (
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`rounded-2xl backdrop-blur-2xl border shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.12)] px-4 pt-3.5 pb-2.5 transition-all duration-150 ${
+                isDragging
+                  ? 'border-emerald-500/60 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]'
+                  : 'bg-white/75 dark:bg-white/[0.06] border-black/10 dark:border-white/[0.1] focus-within:border-black/20 dark:focus-within:border-white/20'
+              }`}
+            >
+              {(attachedImages.length > 0 || attachedFiles.length > 0) && (
                 <div className="flex flex-wrap gap-2 mb-2.5">
                   {attachedImages.map((src, idx) => (
                     <div
-                      key={idx}
+                      key={`img-${idx}`}
                       className="relative group rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5"
                     >
                       <img
@@ -1270,6 +1776,23 @@ export const ChatPage: React.FC = () => {
                       </button>
                     </div>
                   ))}
+                  {attachedFiles.map((file, idx) => (
+                    <div
+                      key={`file-${idx}-${file.name}`}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/[0.06] text-xs text-zinc-700 dark:text-zinc-200 max-w-[200px]"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFile(idx)}
+                        className="p-0.5 rounded-full text-zinc-400 hover:text-red-500 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                        title="Remove file"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -1280,7 +1803,7 @@ export const ChatPage: React.FC = () => {
                 onChange={(e) => setInput(e.target.value)}
                 onPaste={handlePaste}
                 onKeyDown={handleComposerKeyDown}
-                placeholder="Message your agent… (type / for commands)"
+                placeholder="Message your agent… (type / for commands, or drop files)"
                 className="w-full resize-none border-0 bg-transparent p-0 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-0 overflow-y-auto max-h-40 leading-relaxed"
               />
 
@@ -1289,7 +1812,7 @@ export const ChatPage: React.FC = () => {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.txt,.md,.markdown,.csv,.json,.yaml,.yml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.go,.rs,.java,.c,.cpp,.h,.sh,.sql,.toml,.log"
                     multiple
                     onChange={handleFileChange}
                     className="hidden"
@@ -1297,11 +1820,11 @@ export const ChatPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={streaming || attachedImages.length >= MAX_IMAGES}
-                    title="Attach image (max 4, 5 MB each)"
+                    disabled={streaming}
+                    title="Attach images or text/code files"
                     className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
                   >
-                    <ImagePlus className="w-4 h-4" />
+                    <Paperclip className="w-4 h-4" />
                   </button>
                   <span className="text-[11px] text-zinc-400 dark:text-zinc-500 select-none hidden sm:inline">
                     <code className="font-mono">/</code> commands · Enter to send
@@ -1321,7 +1844,11 @@ export const ChatPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleSend}
-                    disabled={!input.trim() && attachedImages.length === 0}
+                    disabled={
+                      !input.trim() &&
+                      attachedImages.length === 0 &&
+                      attachedFiles.length === 0
+                    }
                     title="Send message"
                     className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-35 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] cursor-pointer"
                   >
@@ -1590,10 +2117,36 @@ const AssistantContent: React.FC<{ content: string }> = ({ content }) => {
 
 const MessageRow: React.FC<{
   message: ChatMessage;
+  highlighted?: boolean;
+  canMutate?: boolean;
+  isEditing?: boolean;
+  editText?: string;
+  onEditTextChange?: (text: string) => void;
+  onStartEdit?: () => void;
+  onCancelEdit?: () => void;
+  onSaveEdit?: () => void;
+  onRegenerate?: () => void;
   onFork?: () => void;
+  onDelete?: () => void;
   forking?: boolean;
-}> = ({ message, onFork, forking }) => {
+}> = ({
+  message,
+  highlighted,
+  canMutate,
+  isEditing,
+  editText = '',
+  onEditTextChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onRegenerate,
+  onFork,
+  onDelete,
+  forking,
+}) => {
+  const [copied, setCopied] = useState(false);
   const isUser = message.role === 'user';
+
   let parsedTools: ToolCallItem[] = message.tool_calls ?? [];
   if (parsedTools.length === 0 && message.tool_calls_json) {
     try {
@@ -1607,18 +2160,44 @@ const MessageRow: React.FC<{
   let attachedImgs: string[] = Array.isArray(message.images)
     ? message.images
     : [];
-  if (attachedImgs.length === 0 && message.metadata_json) {
+  let attachedMsgFiles: AttachedFile[] = Array.isArray(message.files)
+    ? message.files
+    : [];
+  if ((attachedImgs.length === 0 || attachedMsgFiles.length === 0) && message.metadata_json) {
     try {
       const meta = JSON.parse(message.metadata_json);
-      if (meta && Array.isArray(meta.images)) {
+      if (attachedImgs.length === 0 && meta && Array.isArray(meta.images)) {
         attachedImgs = meta.images.filter(
           (v: unknown): v is string => typeof v === 'string',
+        );
+      }
+      if (attachedMsgFiles.length === 0 && meta && Array.isArray(meta.files)) {
+        attachedMsgFiles = meta.files.filter(
+          (v: unknown): v is AttachedFile =>
+            Boolean(v && typeof v === 'object' && 'name' in v),
         );
       }
     } catch {
       // ignore
     }
   }
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content || '');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const formattedTime = message.created_at
+    ? new Date(message.created_at).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
 
   if (message.role === 'tool') {
     return (
@@ -1632,46 +2211,154 @@ const MessageRow: React.FC<{
     );
   }
 
+  const hoverBtnClass =
+    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[11px] text-zinc-400 dark:text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer';
+
   if (isUser) {
     return (
-      <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[82%] rounded-2xl px-4 py-2.5 text-sm bg-black/[0.05] dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-100 border border-black/[0.08] dark:border-white/[0.1] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] space-y-2">
-          {attachedImgs.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {attachedImgs.map((src, idx) => (
-                <img
-                  key={idx}
-                  src={src}
-                  alt={`Attachment ${idx + 1}`}
-                  className="max-h-48 max-w-full rounded-xl object-contain border border-black/10 dark:border-white/15"
-                />
-              ))}
+      <div
+        id={`msg-${message.id}`}
+        className={`group flex flex-col items-end gap-1 transition-all duration-300 ${
+          highlighted ? 'ring-2 ring-emerald-500/45 rounded-2xl p-2 -m-2 bg-emerald-500/[0.04]' : ''
+        }`}
+      >
+        {isEditing ? (
+          <div className="w-full max-w-[85%] rounded-2xl p-3 bg-white/80 dark:bg-white/[0.07] border border-black/15 dark:border-white/20 backdrop-blur-xl space-y-2">
+            <textarea
+              autoFocus
+              rows={3}
+              value={editText}
+              onChange={(e) => onEditTextChange?.(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  onSaveEdit?.();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCancelEdit?.();
+                }
+              }}
+              className="w-full resize-y bg-transparent text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none leading-relaxed"
+            />
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                className="px-2.5 py-1 rounded-lg text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={onSaveEdit}
+                disabled={!editText.trim()}
+                className="px-3 py-1 rounded-lg text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                Save &amp; Resend
+              </button>
             </div>
-          )}
-          {message.content && (
-            <div className="whitespace-pre-wrap leading-relaxed">
-              {message.content}
-            </div>
-          )}
-        </div>
-        {onFork && (
-          <button
-            type="button"
-            onClick={onFork}
-            disabled={forking}
-            title="Fork session from this message"
-            className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
-          >
-            <GitBranch className="w-3 h-3" />
-            {forking ? 'Forking…' : 'Fork'}
-          </button>
+          </div>
+        ) : (
+          <div className="max-w-[82%] rounded-2xl px-4 py-2.5 text-sm bg-black/[0.05] dark:bg-white/[0.08] text-zinc-900 dark:text-zinc-100 border border-black/[0.08] dark:border-white/[0.1] backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] space-y-2">
+            {attachedImgs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {attachedImgs.map((src, idx) => (
+                  <img
+                    key={idx}
+                    src={src}
+                    alt={`Attachment ${idx + 1}`}
+                    className="max-h-48 max-w-full rounded-xl object-contain border border-black/10 dark:border-white/15"
+                  />
+                ))}
+              </div>
+            )}
+            {attachedMsgFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {attachedMsgFiles.map((f, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] bg-black/[0.05] dark:bg-white/[0.08] text-zinc-700 dark:text-zinc-300 border border-black/[0.06] dark:border-white/[0.08]"
+                  >
+                    <FileText className="w-3 h-3 shrink-0" />
+                    <span className="truncate max-w-[160px]">{f.name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+            {message.content && (
+              <div className="whitespace-pre-wrap leading-relaxed">
+                {message.content}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!isEditing && (
+          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+            {formattedTime && (
+              <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 mr-1">
+                {formattedTime}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy message"
+              className={hoverBtnClass}
+            >
+              {copied ? (
+                <Check className="w-3 h-3 text-emerald-500" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+            {canMutate && onStartEdit && (
+              <button
+                type="button"
+                onClick={onStartEdit}
+                title="Edit and resend"
+                className={hoverBtnClass}
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Edit</span>
+              </button>
+            )}
+            {onFork && (
+              <button
+                type="button"
+                onClick={onFork}
+                disabled={forking}
+                title="Fork session from this message"
+                className={hoverBtnClass}
+              >
+                <GitBranch className="w-3 h-3" />
+                <span>{forking ? 'Forking…' : 'Fork'}</span>
+              </button>
+            )}
+            {canMutate && onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                title="Delete message"
+                className={`${hoverBtnClass} hover:text-red-500 dark:hover:text-red-400`}
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div className="group w-full space-y-3 text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed">
+    <div
+      id={`msg-${message.id}`}
+      className={`group w-full space-y-3 text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed transition-all duration-300 ${
+        highlighted ? 'ring-2 ring-emerald-500/45 rounded-2xl p-3 -m-3 bg-emerald-500/[0.04]' : ''
+      }`}
+    >
       {parsedTools.length > 0 && (
         <div className="space-y-2">
           {parsedTools.map((tc, idx) => (
@@ -1680,20 +2367,59 @@ const MessageRow: React.FC<{
         </div>
       )}
       <AssistantContent content={message.content || ''} />
-      {onFork && (
-        <div className="flex justify-start opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        {formattedTime && (
+          <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 mr-1">
+            {formattedTime}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={handleCopy}
+          title="Copy reply"
+          className={hoverBtnClass}
+        >
+          {copied ? (
+            <Check className="w-3 h-3 text-emerald-500" />
+          ) : (
+            <Copy className="w-3 h-3" />
+          )}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+        {onRegenerate && (
+          <button
+            type="button"
+            onClick={onRegenerate}
+            title="Regenerate response"
+            className={hoverBtnClass}
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Regenerate</span>
+          </button>
+        )}
+        {onFork && (
           <button
             type="button"
             onClick={onFork}
             disabled={forking}
             title="Fork session from this message"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all duration-150 cursor-pointer"
+            className={hoverBtnClass}
           >
             <GitBranch className="w-3 h-3" />
-            {forking ? 'Forking…' : 'Fork'}
+            <span>{forking ? 'Forking…' : 'Fork'}</span>
           </button>
-        </div>
-      )}
+        )}
+        {canMutate && onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            title="Delete message"
+            className={`${hoverBtnClass} hover:text-red-500 dark:hover:text-red-400`}
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        )}
+      </div>
     </div>
   );
 };
